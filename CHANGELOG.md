@@ -6,6 +6,7 @@ Dated, user-facing changes. Newest first.
 
 - **Shopping cards:** when a bot's product list has no image URL, KodBot fetches the merchant listing once and fills the card from its Open Graph / JSON-LD data. Images are cached on the harness and served locally, so most cards render without hotlink failures.
 - Click a product image to open it **full screen**. **View details** opens an internal cached reader with title, price, store, description, and image. **Buy now** still opens the merchant in the external browser.
+- When a shop page only repeats its own name and a share icon (some Amazon pages), the card uses the page's structured product data instead, and shows no photo rather than a logo.
 - Listing previews are public-http(s)-only and reject loopback, private, link-local, credential-bearing, and oversized URLs before any request. Cached previews are kept for seven days under `~/.kodbot/listings`.
 
 ## 2026-11-23 — 0.1.68

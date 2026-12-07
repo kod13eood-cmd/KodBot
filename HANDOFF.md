@@ -418,6 +418,10 @@ once; after that, releases update in place.
   `GET /api/listings/preview?url=` endpoint validates public http(s) URLs,
   follows redirects with the same checks, extracts Open Graph/JSON-LD, and
   caches the image; `/api/listings/:id/image` serves only that cached file.
+  Brand-only Open Graph data is ignored in favour of JSON-LD, a shop share
+  icon is never shown as a product image, and the cache is versioned so an
+  extractor change refreshes old previews.
+- Live UI and harness deployed to `/opt/kodbot`; `/api/about` reports 0.1.69.
 - Product images open full screen; **View details** is the internal cached
   reader; **Buy now** remains the external merchant link.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.69>
