@@ -427,10 +427,13 @@ once; after that, releases update in place.
   Companion allowlist deployed for the two read-only listing routes, and the
   Android manifest/APK at `~/.kodbot/android` now advertise 0.1.30.
 - Product images open full screen; **View details** is the internal cached
-  reader; **Buy now** remains the external merchant link.
-- Assets verified: Windows NSIS 200,930,191 B, Linux AppImage 238,889,043 B,
-  deb 205,957,732 B, Android 0.1.30 11,469,078 B, both `latest.yml` feeds.
-  Workflow run 47873875791. The release also keeps the earlier 0.1.29 APK
+  reader; **Buy now** remains the external merchant link. Failed scheduled
+  runs in the **needs you** strip are dismissible with **X**; **Open** clears
+  the whole routine group and shows Automations. Approvals and questions stay
+  until answered.
+- Assets verified: Windows NSIS 200,930,521 B, Linux AppImage 238,888,934 B,
+  deb 205,914,216 B, Android 0.1.30 11,469,078 B, both `latest.yml` feeds.
+  Workflow run 47877892409. The release also keeps the earlier 0.1.29 APK
   asset; `latest/download/KodBot-android.apk` and the host manifest point at
   0.1.30.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.69>
