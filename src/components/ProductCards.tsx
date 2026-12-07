@@ -122,13 +122,13 @@ function ListingPreviewModal({
                 </button>
               )}
               <div className="flex flex-col gap-3 px-5 py-4">
+                {item.note && (
+                  <p className="text-[13px] leading-relaxed text-ink-secondary">{item.note}</p>
+                )}
                 {preview?.description && (
                   <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-secondary">
                     {preview.description}
                   </p>
-                )}
-                {!preview?.description && item.note && (
-                  <p className="text-[13px] leading-relaxed text-ink-secondary">{item.note}</p>
                 )}
                 {error && (
                   <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">

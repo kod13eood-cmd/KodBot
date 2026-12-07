@@ -35,6 +35,33 @@ describe("listing preview", () => {
     });
   });
 
+  it("prefers JSON-LD when Open Graph only repeats the shop name", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:site_name" content="Amazon.com.be">
+      <meta property="og:title" content="Amazon">
+      <meta property="og:description" content="Amazon">
+      <meta property="og:image" content="https://m.media-amazon.com/images/G/01/share-icons/previewdoh/amazon.png">
+      <title>Worm Gear Motor 24V, 500rpm</title>
+      <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Worm Gear Motor 24V, 500rpm","description":"Metal gearbox, 8mm shaft.","image":"https://m.media-amazon.com/images/I/real.jpg","offers":{"@type":"Offer","price":"24.39","priceCurrency":"EUR"}}</script>
+      </head></html>`;
+    const data = extractListingMetadata(html, "https://www.amazon.com.be/-/en/dp/B08CC7Z1L4");
+    expect(data).toMatchObject({
+      title: "Worm Gear Motor 24V, 500rpm",
+      description: "Metal gearbox, 8mm shaft.",
+      price: "24.39 EUR",
+      imageFile: "https://m.media-amazon.com/images/I/real.jpg",
+    });
+  });
+
+  it("rejects a page whose only title is the shop's own name", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:site_name" content="Amazon.de">
+      <meta property="og:title" content="Amazon">
+      <meta property="og:image" content="https://m.media-amazon.com/images/G/01/share-icons/previewdoh/amazon.png">
+      </head></html>`;
+    expect(extractListingMetadata(html, "https://www.amazon.de/dp/B08P3MKRF5").title).toBe("");
+  });
+
   it("rejects loopback, private, link-local and credential URLs", async () => {
     for (const url of [
       "http://127.0.0.1/",

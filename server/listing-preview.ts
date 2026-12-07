@@ -23,11 +23,15 @@ export interface ListingPreview {
 }
 
 interface StoredListing extends Omit<ListingPreview, "image" | "cached"> {
+  version: number;
   imageMime?: string;
   imageFile?: string;
 }
 
 const CACHE_DIR = join(DATA_DIR, "listings");
+/** Bump when the extractor changes in a way that makes old metadata wrong;
+ * entries written by an older version are fetched again instead of shown. */
+const CACHE_VERSION = 2;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 const HTML_LIMIT = 2 * 1024 * 1024;
@@ -164,31 +168,55 @@ function firstImage(html: string, base: string): string | undefined {
   return fallback;
 }
 
-function extract(html: string, pageUrl: string): Omit<StoredListing, "id" | "url" | "fetchedAt"> {
+/** The shop's own name, without a TLD: `www.amazon.com.be` -> `amazon`. */
+function brandName(siteName: string): string {
+  const first = siteName.toLowerCase().replace(/^www\./, "").split(/[.\s/]/)[0] ?? "";
+  return first.replace(/[^a-z0-9]/g, "");
+}
+
+const BRAND_SUFFIXES = [
+  "com", "net", "org", "shop", "store", "bg", "de", "be", "uk", "fr", "it",
+  "es", "nl", "pl", "ro", "gr", "eu", "co",
+];
+
+/** True when the value says nothing more than the shop's name, e.g. the
+ * `og:title` of an Amazon product page. Such a title is not a listing. */
+function isBrandOnly(value: string, brand: string): boolean {
+  if (!brand) return false;
+  const clean = stripTags(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!clean) return false;
+  return clean === brand || BRAND_SUFFIXES.some((suffix) => clean === `${brand}${suffix}`);
+}
+
+function extract(html: string, pageUrl: string): Omit<StoredListing, "id" | "url" | "fetchedAt" | "version"> {
   const meta = metaMap(html);
   const products = scriptBlocks(html)
     .map((value) => findProduct(value))
     .filter((value): value is Record<string, unknown> => Boolean(value));
   const product = products[0];
+  const siteName = meta.get("og:site_name") ?? new URL(pageUrl).hostname.replace(/^www\./i, "");
+  const brand = brandName(siteName);
+  const ogTitle = meta.get("og:title") ?? meta.get("twitter:title");
+  // Amazon and some other shops put a generic brand name and a share icon in
+  // Open Graph while the real product name and image live in JSON-LD. Prefer
+  // the specific data when the Open Graph title is just the shop's own name.
+  const genericOpenGraph = ogTitle ? isBrandOnly(ogTitle, brand) : false;
   const titleTag = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const title = text(
-    stripTags(
-      meta.get("og:title") ??
-        meta.get("twitter:title") ??
-        (typeof product?.name === "string" ? product.name : undefined) ??
-        titleTag ??
-        "",
-    ),
-    300,
-  );
-  if (!title) return { title: "" };
-  const description = text(
-    meta.get("og:description") ??
-      meta.get("twitter:description") ??
-      (typeof product?.description === "string" ? product.description : "") ??
-      meta.get("description"),
-    1_200,
-  );
+  const productName = typeof product?.name === "string" ? product.name : undefined;
+  const chosenTitle =
+    (!genericOpenGraph ? ogTitle : undefined) ??
+    productName ??
+    titleTag ??
+    (genericOpenGraph ? ogTitle : undefined);
+  const title = text(stripTags(chosenTitle ?? ""), 300);
+  if (!title || isBrandOnly(title, brand)) return { title: "" };
+  const productDescription = typeof product?.description === "string" ? product.description : undefined;
+  const metaDescription = meta.get("description");
+  const ogDescription = meta.get("og:description") ?? meta.get("twitter:description");
+  const chosenDescription = genericOpenGraph
+    ? productDescription ?? metaDescription ?? ogDescription
+    : productDescription ?? ogDescription ?? metaDescription;
+  const description = text(chosenDescription, 1_200);
   const parsedPrice = product ? productPrice(product) : {};
   const amount = text(
     meta.get("product:price:amount") ?? meta.get("og:price:amount") ?? parsedPrice.amount,
@@ -197,16 +225,15 @@ function extract(html: string, pageUrl: string): Omit<StoredListing, "id" | "url
   const currency = text(meta.get("product:price:currency") ?? meta.get("og:price:currency") ?? parsedPrice.currency, 12);
   const price =
     amount && currency && !amount.includes(currency) ? `${amount} ${currency}` : amount;
-  const imageRaw =
+  const metaImage =
     meta.get("og:image") ??
     meta.get("og:image:secure_url") ??
-    meta.get("twitter:image") ??
-    (product ? productImage(product) : undefined) ??
-    firstImage(html, pageUrl);
-  const store = text(
-    meta.get("og:site_name") ?? new URL(pageUrl).hostname.replace(/^www\./i, ""),
-    120,
-  );
+    meta.get("twitter:image");
+  const structuredImage = product ? productImage(product) : undefined;
+  const imageRaw = genericOpenGraph
+    ? structuredImage ?? metaImage ?? firstImage(html, pageUrl)
+    : metaImage ?? structuredImage ?? firstImage(html, pageUrl);
+  const store = text(siteName, 120);
   return {
     title,
     ...(description ? { description } : {}),
@@ -351,7 +378,7 @@ function listingId(url: string): string {
 function readStored(id: string): StoredListing | null {
   try {
     const parsed = JSON.parse(readFileSync(join(CACHE_DIR, `${id}.json`), "utf8")) as StoredListing;
-    if (!parsed.title || typeof parsed.fetchedAt !== "number") return null;
+    if (parsed.version !== CACHE_VERSION || !parsed.title || typeof parsed.fetchedAt !== "number") return null;
     return parsed;
   } catch {
     return null;
@@ -410,6 +437,7 @@ export async function previewListing(rawUrl: string): Promise<ListingPreview> {
       }
     }
     const record: StoredListing = {
+      version: CACHE_VERSION,
       id,
       url: page.finalUrl.toString(),
       title: extracted.title,
