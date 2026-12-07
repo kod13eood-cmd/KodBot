@@ -424,8 +424,15 @@ once; after that, releases update in place.
   icon is never shown as a product image, and the cache is versioned so an
   extractor change refreshes old previews.
 - Live UI and harness deployed to `/opt/kodbot`; `/api/about` reports 0.1.69.
+  Companion allowlist deployed for the two read-only listing routes, and the
+  Android manifest/APK at `~/.kodbot/android` now advertise 0.1.30.
 - Product images open full screen; **View details** is the internal cached
   reader; **Buy now** remains the external merchant link.
+- Assets verified: Windows NSIS 200,930,191 B, Linux AppImage 238,889,043 B,
+  deb 205,957,732 B, Android 0.1.30 11,469,078 B, both `latest.yml` feeds.
+  Workflow run 47873875791. The release also keeps the earlier 0.1.29 APK
+  asset; `latest/download/KodBot-android.apk` and the host manifest point at
+  0.1.30.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.69>
 
 ### Release 0.1.68 (2026-11-23)
