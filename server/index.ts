@@ -141,6 +141,7 @@ import {
   pagesSystemPrompt,
 } from "./pages.ts";
 import { productCardsSystemPrompt } from "./product-cards.ts";
+import { cachedListingImage, previewListing } from "./listing-preview.ts";
 import { routeAutoModel } from "./model-routing.ts";
 import { createAutoModelCatalog } from "./auto-model-catalog.ts";
 
@@ -4898,6 +4899,29 @@ const server = createServer(async (req, res) => {
       } catch {
         return json(res, 500, { error: "could not read the changelog" });
       }
+    }
+
+    // Shopping cards: fetch a public merchant listing once, cache its
+    // reader metadata and image, and serve only that cached image back.
+    if (method === "GET" && path === "/api/listings/preview") {
+      const raw = url.searchParams.get("url") ?? "";
+      try {
+        return json(res, 200, await previewListing(raw));
+      } catch (error) {
+        const status = Number((error as { status?: number })?.status) || 502;
+        return json(res, status, { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    m = path.match(/^\/api\/listings\/([a-f0-9]{32})\/image$/);
+    if (m && method === "GET") {
+      const image = cachedListingImage(m[1]);
+      if (!image) return json(res, 404, { error: "no cached image" });
+      res.writeHead(200, {
+        "content-type": image.mime,
+        "content-length": String(image.bytes.byteLength),
+        "cache-control": "private, max-age=604800, immutable",
+      });
+      return res.end(image.bytes);
     }
 
     if (method === "GET" && path === "/api/health") {

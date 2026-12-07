@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+
+import { extractListingMetadata, isPublicAddress, publicHttpUrl } from "./listing-preview.ts";
+
+describe("listing preview", () => {
+  it("extracts Open Graph listing data and resolves a relative image", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:title" content="Безжични слушалки">
+      <meta property="og:description" content="Шумопотискане и 30 часа батерия.">
+      <meta property="og:image" content="/media/headphones.jpg">
+      <meta property="og:site_name" content="Example Shop">
+      <meta property="product:price:amount" content="199.90">
+      <meta property="product:price:currency" content="BGN">
+      </head><body></body></html>`;
+    const data = extractListingMetadata(html, "https://shop.example/item/1");
+    expect(data).toMatchObject({
+      title: "Безжични слушалки",
+      description: "Шумопотискане и 30 часа батерия.",
+      price: "199.90 BGN",
+      store: "Example Shop",
+      imageFile: "https://shop.example/media/headphones.jpg",
+    });
+  });
+
+  it("falls back to JSON-LD Product and the page title", () => {
+    const html = `<!doctype html><html><head><title>Fallback title</title>
+      <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"JSON Product","description":"JSON description","image":["https://cdn.example/p.png"],"offers":{"@type":"Offer","price":42,"priceCurrency":"EUR"}}</script>
+      </head></html>`;
+    const data = extractListingMetadata(html, "https://shop.example/p");
+    expect(data).toMatchObject({
+      title: "JSON Product",
+      description: "JSON description",
+      price: "42 EUR",
+      imageFile: "https://cdn.example/p.png",
+    });
+  });
+
+  it("rejects loopback, private, link-local and credential URLs", async () => {
+    for (const url of [
+      "http://127.0.0.1/",
+      "http://localhost/",
+      "http://10.1.2.3/",
+      "http://192.168.1.1/",
+      "http://169.254.1.1/",
+      "http://[::1]/",
+      "https://user:pass@example.com/",
+      "file:///etc/passwd",
+    ]) {
+      await expect(publicHttpUrl(url)).resolves.toBeNull();
+    }
+    await expect(publicHttpUrl("https://93.184.216.34/product")).resolves.toBeTruthy();
+  });
+
+  it("classifies public and private IPs", () => {
+    expect(isPublicAddress("93.184.216.34")).toBe(true);
+    expect(isPublicAddress("10.0.0.1")).toBe(false);
+    expect(isPublicAddress("172.16.5.4")).toBe(false);
+    expect(isPublicAddress("2001:4860:4860::8888")).toBe(true);
+    expect(isPublicAddress("fd00::1")).toBe(false);
+  });
+});

@@ -370,9 +370,12 @@ app title and badge count the blocked conversations. Each bot's
 ### Shopping cards — Live
 
 A bot can emit a `products` block and KodBot renders real product cards with an
-image, price, store, rating, review count, and a **Buy now** link. The link
-opens the merchant; KodBot never fakes a checkout or claims a purchase
-completed.
+image, price, store, rating, review count, and a **Buy now** link. Missing
+images are filled from a cached merchant-listing preview (Open Graph /
+JSON-LD); an image opens full screen, and **View details** shows the cached
+title, description, price, store, and image inside KodBot. The **Buy now** link
+opens the merchant externally; KodBot never fakes a checkout or claims a
+purchase completed.
 
 ### Memory import — Live
 

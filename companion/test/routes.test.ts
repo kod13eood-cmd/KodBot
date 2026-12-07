@@ -74,6 +74,8 @@ describe("what the app may do", () => {
     ["GET", "/api/threads/th_1/export"],
     ["POST", "/api/threads/th_1/respond"],
     ["GET", "/api/search"],
+    ["GET", "/api/listings/preview"],
+    ["GET", "/api/listings/0123456789abcdef0123456789abcdef/image"],
   ];
 
   for (const [method, path] of calls) {

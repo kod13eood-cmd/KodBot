@@ -1766,6 +1766,13 @@ const BULGARIAN: Record<string, string> = {
   "{name} restored": "{name} е възстановен",
   "{count} bots restored": "{count} бота възстановени",
   "{name} loaded · {count} bots": "{name} е зареден · {count} бота",
+  "Close image": "Затвори снимката",
+  "Loading listing…": "Зареждане на обявата…",
+  "Open image full screen": "Отвори снимката на цял екран",
+  "Open in browser": "Отвори в браузър",
+  "Cached {when}": "Кеширано на {when}",
+  "Product image unavailable": "Няма снимка на продукта",
+  "View details": "Виж детайлите",
   // Shared bots (KodBot Business)
   "Shared bots": "Споделени ботове",
   "Publish a bot for the organization. Each member who installs it gets their own copy; turns run in their workspace with their own key.":

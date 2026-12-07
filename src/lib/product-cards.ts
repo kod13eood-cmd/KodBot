@@ -32,6 +32,27 @@ function webUrl(value: unknown): string | undefined {
   }
 }
 
+/** Card images load automatically, so unlike a link they must not point at
+ * the viewer's own machine or a local network. HTTPS-only also avoids mixed
+ * content in the desktop shell. */
+function imageUrl(value: unknown): string | undefined {
+  const raw = webUrl(value);
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password) return undefined;
+    const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return undefined;
+    if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) return undefined;
+    if (host.includes(":") && (host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe8"))) {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 /** Returns null when the block is not a usable product list, so the chat can
  * fall back to showing the original code instead of swallowing it. */
 export function parseProductCards(raw: string): ProductCardItem[] | null {
@@ -59,7 +80,7 @@ export function parseProductCards(raw: string): ProductCardItem[] | null {
     return [{
       title,
       url,
-      image: webUrl(record.image),
+      image: imageUrl(record.image),
       price: text(record.price, 40),
       store: text(record.store, 80),
       rating,

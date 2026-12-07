@@ -122,6 +122,8 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/api\/threads\/[\w-]+\/export$/ },
   { method: "POST", path: /^\/api\/threads\/[\w-]+\/respond$/ },
   { method: "GET", path: /^\/api\/search$/ },
+  { method: "GET", path: /^\/api\/listings\/preview$/ },
+  { method: "GET", path: /^\/api\/listings\/[a-f0-9]{32}\/image$/ },
 ];
 
 /** Route families worth naming in the refusal.

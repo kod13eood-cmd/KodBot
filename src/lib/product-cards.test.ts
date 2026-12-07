@@ -43,6 +43,17 @@ describe("product cards", () => {
     expect(parseProductCards(JSON.stringify([{ title: "No url" }]))).toBeNull();
   });
 
+  it("only loads card images from public https hosts", () => {
+    const imageFor = (image: string) =>
+      parseProductCards(JSON.stringify([{ title: "Item", url: "https://shop.example/item", image }]))?.[0]?.image;
+    expect(imageFor("https://cdn.example/item.jpg")).toBe("https://cdn.example/item.jpg");
+    expect(imageFor("https://fcdn.example/item.jpg")).toBe("https://fcdn.example/item.jpg");
+    expect(imageFor("http://cdn.example/item.jpg")).toBeUndefined();
+    expect(imageFor("https://localhost/item.jpg")).toBeUndefined();
+    expect(imageFor("https://192.168.1.10/item.jpg")).toBeUndefined();
+    expect(imageFor("https://user:pass@cdn.example/item.jpg")).toBeUndefined();
+  });
+
   it("caps the number of cards", () => {
     const items = Array.from({ length: 30 }, (_, i) => ({ title: `Item ${i}`, url: `https://example.com/${i}` }));
     expect(parseProductCards(JSON.stringify(items))).toHaveLength(12);
