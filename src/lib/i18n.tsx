@@ -1772,6 +1772,7 @@ const BULGARIAN: Record<string, string> = {
   "Open in browser": "Отвори в браузър",
   "Cached {when}": "Кеширано на {when}",
   "Product image unavailable": "Няма снимка на продукта",
+  "Couldn't load the listing details.": "Детайлите за обявата не се заредиха.",
   "View details": "Виж детайлите",
   // Shared bots (KodBot Business)
   "Shared bots": "Споделени ботове",

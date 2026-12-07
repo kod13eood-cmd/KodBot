@@ -134,7 +134,7 @@ function ListingPreviewModal({
                 )}
                 {error && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">
-                    <span className="min-w-0 break-words">{error}</span>
+                    <span className="min-w-0 break-words">{t("Couldn't load the listing details.")}</span>
                     <button
                       onClick={onRetry}
                       className="shrink-0 rounded-md border border-warning/40 px-2 py-0.5 font-medium hover:bg-warning/15"
