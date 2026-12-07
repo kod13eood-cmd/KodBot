@@ -31,7 +31,7 @@ interface StoredListing extends Omit<ListingPreview, "image" | "cached"> {
 const CACHE_DIR = join(DATA_DIR, "listings");
 /** Bump when the extractor changes in a way that makes old metadata wrong;
  * entries written by an older version are fetched again instead of shown. */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 const HTML_LIMIT = 2 * 1024 * 1024;
@@ -231,7 +231,7 @@ function extract(html: string, pageUrl: string): Omit<StoredListing, "id" | "url
     meta.get("twitter:image");
   const structuredImage = product ? productImage(product) : undefined;
   const imageRaw = genericOpenGraph
-    ? structuredImage ?? metaImage ?? firstImage(html, pageUrl)
+    ? structuredImage
     : metaImage ?? structuredImage ?? firstImage(html, pageUrl);
   const store = text(siteName, 120);
   return {

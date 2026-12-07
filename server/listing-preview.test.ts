@@ -62,6 +62,18 @@ describe("listing preview", () => {
     expect(extractListingMetadata(html, "https://www.amazon.de/dp/B08P3MKRF5").title).toBe("");
   });
 
+  it("does not use a share icon as the product image", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:site_name" content="Amazon.de">
+      <meta property="og:title" content="Amazon">
+      <meta property="og:image" content="https://m.media-amazon.com/images/G/01/share-icons/previewdoh/amazon.png">
+      <title>DC 24V Mini Getriebemotor</title>
+      </head></html>`;
+    const data = extractListingMetadata(html, "https://www.amazon.de/dp/B07GJC6L1L");
+    expect(data.title).toBe("DC 24V Mini Getriebemotor");
+    expect(data.imageFile).toBeUndefined();
+  });
+
   it("rejects loopback, private, link-local and credential URLs", async () => {
     for (const url of [
       "http://127.0.0.1/",
