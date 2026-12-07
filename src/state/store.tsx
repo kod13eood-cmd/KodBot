@@ -1042,8 +1042,17 @@ export function reducer(state: AppState, action: Action): AppState {
     case "deleteRoutine":
     case "runRoutine":
     case "cancelRoutineRun":
-    case "markRoutineRunSeen":
       return state;
+    case "markRoutineRunSeen":
+      // Hide the strip immediately; the POST below persists the same mark.
+      // Waiting for the SSE echo leaves the notification on screen and made
+      // Dismiss look broken when several runs failed together.
+      return {
+        ...state,
+        routineRuns: state.routineRuns.map((run) =>
+          run.id === action.runId && run.seenAt == null ? { ...run, seenAt: Date.now() } : run,
+        ),
+      };
   }
 }
 

@@ -1112,6 +1112,7 @@ const BULGARIAN: Record<string, string> = {
   "Press Esc to close": "Натиснете Esc за затваряне",
   // Composer and remote paths
   "Dismiss": "Отхвърли",
+  "Dismiss notification": "Затвори известието",
   "Uploading attachment": "Качване на прикачен файл",
   "Uploading attachment…": "Качване на прикачен файл…",
   "This folder is on the remote server.": "Тази папка е на отдалечения сървър.",

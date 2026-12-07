@@ -38,8 +38,7 @@ describe("cross-client bot creation", () => {
 });
 
 describe("opening a bot", () => {
-  it("clears the report dot on the task it shows, leaving other tasks alone", () => {
-    const bot = {
+  it("clears the report dot on the task it shows, leaving other tasks alone", () => {    const bot = {
       id: "watcher",
       threadId: "main",
       name: "Watcher",
@@ -59,5 +58,27 @@ describe("opening a bot", () => {
 
     expect(next.bots[0]?.tasks?.find((task) => task.threadId === "main")?.unread).toBeFalsy();
     expect(next.bots[0]?.tasks?.find((task) => task.threadId === "reports")?.unread).toBe(true);
+  });
+});
+
+describe("dismissing a scheduled-run notification", () => {
+  it("marks the run seen before the server echoes the change", () => {
+    const run = {
+      id: "run-1",
+      routineId: "routine-1",
+      routineName: "System alerts",
+      botId: "bot-1",
+      runOn: "crew" as const,
+      scheduledFor: 10,
+      status: "failed" as const,
+      manual: false,
+      createdAt: 10,
+    };
+    const next = reducer(
+      { ...initialState, routineRuns: [run] },
+      { type: "markRoutineRunSeen", runId: "run-1" },
+    );
+
+    expect(next.routineRuns[0]?.seenAt).toBeGreaterThan(0);
   });
 });

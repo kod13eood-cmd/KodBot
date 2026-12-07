@@ -1,17 +1,25 @@
-import { Bell } from "lucide-react";
+import { Bell, X } from "lucide-react";
 
 import { useI18n } from "@/lib/i18n";
 import type { NeedsYouItem } from "@/lib/needs-you";
 import { useStore } from "@/state/store";
 
 /** A persistent strip while any bot or room cannot continue without a human.
- * It stays until the request is answered — dismissing it would recreate the
- * exact problem the app had: a blocked bot nobody notices. */
+ * Approvals and questions stay until answered — dismissing them would recreate
+ * the exact problem the app had: a blocked bot nobody notices. Scheduled-run
+ * failures are reminders rather than blocks, so they can be cleared in one
+ * action, including runs that failed together. */
 export function NeedsYouBar({ items }: { items: NeedsYouItem[] }) {
   const { dispatch } = useStore();
   const { t } = useI18n();
   if (items.length === 0) return null;
   const first = items[0]!;
+  const routineItems = items.filter((item) => item.kind === "routine");
+  const dismissRoutines = () => {
+    for (const item of routineItems) {
+      dispatch({ type: "markRoutineRunSeen", runId: item.id });
+    }
+  };
   const reason =
     first.reason === "approval"
       ? t("needs approval")
@@ -42,7 +50,9 @@ export function NeedsYouBar({ items }: { items: NeedsYouItem[] }) {
         type="button"
         onClick={() => {
           if (first.kind === "routine") {
-            dispatch({ type: "markRoutineRunSeen", runId: first.id });
+            // Opening the calendar shows every failed run, so the whole
+            // routine reminder group has been seen at that point.
+            dismissRoutines();
             dispatch({ type: "showRoutines" });
           } else {
             dispatch({ type: "select", id: first.id });
@@ -52,6 +62,17 @@ export function NeedsYouBar({ items }: { items: NeedsYouItem[] }) {
       >
         {t("Open")}
       </button>
+      {routineItems.length > 0 && (
+        <button
+          type="button"
+          onClick={dismissRoutines}
+          aria-label={t("Dismiss notification")}
+          title={t("Dismiss notification")}
+          className="shrink-0 rounded-md p-1.5 text-ink-secondary hover:bg-raised hover:text-ink"
+        >
+          <X size={14} />
+        </button>
+      )}
     </div>
   );
 }
