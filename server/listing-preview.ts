@@ -183,7 +183,10 @@ const BRAND_SUFFIXES = [
  * `og:title` of an Amazon product page. Such a title is not a listing. */
 function isBrandOnly(value: string, brand: string): boolean {
   if (!brand) return false;
-  const clean = stripTags(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Keep letters from every script. Stripping non-ASCII would turn a
+  // Bulgarian title such as "eMAG.bg - Широка гама продукти" into "emagbg"
+  // and make it look like the shop's own name.
+  const clean = stripTags(value).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   if (!clean) return false;
   return clean === brand || BRAND_SUFFIXES.some((suffix) => clean === `${brand}${suffix}`);
 }

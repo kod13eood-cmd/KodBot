@@ -74,6 +74,16 @@ describe("listing preview", () => {
     expect(data.imageFile).toBeUndefined();
   });
 
+  it("keeps a descriptive title in a non-Latin script", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:site_name" content="eMAG.bg">
+      <meta property="og:title" content="eMAG.bg - Широка гама продукти">
+      <meta property="og:description" content="Поръчай онлайн и с доставка до врата!">
+      </head></html>`;
+    const data = extractListingMetadata(html, "https://www.emag.bg/");
+    expect(data.title).toBe("eMAG.bg - Широка гама продукти");
+  });
+
   it("rejects loopback, private, link-local and credential URLs", async () => {
     for (const url of [
       "http://127.0.0.1/",
