@@ -59,6 +59,7 @@ function ListingPreviewModal({
   error,
   onClose,
   onOpenImage,
+  onRetry,
 }: {
   item: ProductCardItem;
   preview: ListingPreview | null;
@@ -66,6 +67,7 @@ function ListingPreviewModal({
   error: string | null;
   onClose: () => void;
   onOpenImage: (src: string) => void;
+  onRetry: () => void;
 }) {
   const { t, locale } = useI18n();
   useEffect(() => {
@@ -131,8 +133,14 @@ function ListingPreviewModal({
                   </p>
                 )}
                 {error && (
-                  <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">
-                    {error}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">
+                    <span className="min-w-0 break-words">{error}</span>
+                    <button
+                      onClick={onRetry}
+                      className="shrink-0 rounded-md border border-warning/40 px-2 py-0.5 font-medium hover:bg-warning/15"
+                    >
+                      {t("Retry")}
+                    </button>
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
@@ -276,6 +284,7 @@ function ProductCard({ item }: { item: ProductCardItem }) {
           error={error}
           onClose={() => setDetailsOpen(false)}
           onOpenImage={openImage}
+          onRetry={() => void load()}
         />
       )}
       {lightbox && <ImageLightbox src={lightbox} alt={item.title} onClose={() => setLightbox(null)} />}
