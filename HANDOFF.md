@@ -24,7 +24,7 @@ Last reviewed: **2026-11-12**.
 | Gitea remote | `ssh://git@llm1:2222/deso/kodbot.git` |
 | Android release branch | `android-release` (APK-only branch) |
 | App version | `0.1.69` |
-| Android version | `0.1.29` / versionCode `30` |
+| Android version | `0.1.30` / versionCode `31` |
 
 There is also a stale remote checkout at `paperclipi7:~/Developer/OpenBot`;
 it is not the deployment source. The canonical source is the owner working
@@ -410,9 +410,11 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
-### Release 0.1.69 (2026-11-25)
+### Release 0.1.69 (2026-12-07)
 
-- Desktop 0.1.69; Android stays **0.1.29 / versionCode 30**.
+- Desktop 0.1.69; Android **0.1.30 / versionCode 31** with the same shopping
+  cards on the phone: cached listing photos, full-screen pinch-to-zoom, a
+  bottom sheet reader, and Retry.
 - Product cards now enrich missing images from a cached merchant listing
   preview (`~/.kodbot/listings`, seven-day TTL). The new
   `GET /api/listings/preview?url=` endpoint validates public http(s) URLs,

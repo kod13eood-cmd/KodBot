@@ -1915,6 +1915,7 @@ private fun ChatScreen(
             items(chat.messages, key = { it.id }) { message ->
                 MessageItem(
                     message = message,
+                    connection = connection,
                     busy = chat.busy,
                     onSendNow = { done -> onSendNow(chat, message, done) },
                     onRespond = { card, answer -> onRespond(chat, card, answer) },
@@ -2826,6 +2827,7 @@ private fun WorkingDots(
 @Composable
 private fun MessageItem(
     message: TranscriptMessage,
+    connection: CompanionConnection,
     busy: Boolean,
     onSendNow: ((Boolean) -> Unit) -> Unit,
     onRespond: (ApprovalCard, String) -> Unit,
@@ -2875,7 +2877,7 @@ private fun MessageItem(
                         }
                         if (block.items.isNotEmpty()) {
                             Spacer(Modifier.size(8.dp))
-                            ProductCards(block.items)
+                            ProductCards(block.items, connection)
                         }
                         message.link?.let { link ->
                             Spacer(Modifier.size(8.dp))

@@ -33,7 +33,7 @@ const CACHE_DIR = join(DATA_DIR, "listings");
  * entries written by an older version are fetched again instead of shown. */
 const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const NEGATIVE_TTL_MS = 10 * 60 * 1000;
+const NEGATIVE_TTL_MS = 2 * 60 * 1000;
 const HTML_LIMIT = 2 * 1024 * 1024;
 const IMAGE_LIMIT = 8 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 9_000;

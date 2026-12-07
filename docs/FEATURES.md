@@ -375,7 +375,9 @@ images are filled from a cached merchant-listing preview (Open Graph /
 JSON-LD); an image opens full screen, and **View details** shows the cached
 title, description, price, store, and image inside KodBot. The **Buy now** link
 opens the merchant externally; KodBot never fakes a checkout or claims a
-purchase completed.
+purchase completed. The Android companion 0.1.30 renders the same cards with
+phone-sized images, pinch-to-zoom full screen, a bottom-sheet reader, and a
+retry action.
 
 ### Memory import — Live
 

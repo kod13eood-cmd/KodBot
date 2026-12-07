@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "0.1.29",
+  "versionCode": 31,
+  "versionName": "0.1.30",
   "apkUrl": "https://github.com/kod13eood-cmd/kodbot-releases/releases/latest/download/KodBot-android.apk",
-  "notes": "Нова икона като на Linux, по-ясен статус на процеса и по-подредена опашка от съобщения.",
-  "publishedAt": "2026-11-23T00:00:00Z"
+  "notes": "Продуктовите карти вече показват снимки от кеширани обяви, с цял екран и мащабиране, долен панел с информация за обявата и бутон за повторен опит.",
+  "publishedAt": "2026-12-07T17:05:00Z"
 }

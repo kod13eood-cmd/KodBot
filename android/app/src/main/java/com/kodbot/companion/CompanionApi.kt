@@ -400,6 +400,15 @@ class CompanionApi(private val connection: CompanionConnection) {
         (0 until instances.length()).mapNotNull { index -> instances.optJSONObject(index)?.toEngine() }
     }
 
+    /** Cached merchant-listing metadata for a shopping card. The phone asks
+     * its paired computer, which fetches the public page and keeps the
+     * image; the phone never contacts the shop itself. */
+    suspend fun listingPreview(url: String): ListingPreviewRecord = withContext(Dispatchers.IO) {
+        val query = URLEncoder.encode(url, Charsets.UTF_8.name())
+        parseListingPreview(JSONObject(request("GET", "/api/listings/preview?url=$query")))
+            ?: throw IOException("The computer returned no listing preview.")
+    }
+
     suspend fun testServer(): ServerCheck = withContext(Dispatchers.IO) {
         val health = JSONObject(request("GET", "/api/health"))
         if (health.optString("app") != "kodbot") throw IOException("That address isn't a KodBot server.")
