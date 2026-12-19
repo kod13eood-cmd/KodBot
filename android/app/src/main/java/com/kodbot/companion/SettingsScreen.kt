@@ -55,6 +55,7 @@ fun SettingsScreen(
     busy: Boolean,
     message: String?,
     error: String?,
+    showBack: Boolean = true,
     onBack: () -> Unit,
     onTestServer: (String) -> Unit,
     onSaveServerAddress: (String) -> Unit,
@@ -97,7 +98,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onBack) { Text(tr("‹ Back")) }
+                if (showBack) TextButton(onClick = onBack) { Text(tr("‹ Back")) }
                 Text(tr("Settings"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Column(

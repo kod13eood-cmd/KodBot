@@ -515,6 +515,21 @@ class CompanionApi(private val connection: CompanionConnection) {
         request("POST", "/api/bots/${encodePath(botId)}/tasks/${encodePath(threadId)}")
     }
 
+    suspend fun setActiveBranch(botId: String, messageId: String) = withContext(Dispatchers.IO) {
+        request(
+            "POST",
+            "/api/bots/${encodePath(botId)}/active-branch",
+            JSONObject().put("messageId", messageId),
+        )
+    }
+
+    /** Search every transcript on the paired computer. Hits resolve to the
+     * bot/room and carry a snippet plus the match range. */
+    suspend fun search(query: String): List<SearchHitRecord> = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(query.trim(), Charsets.UTF_8.name())
+        parseSearchHits(JSONObject(request("GET", "/api/search?q=$encoded&limit=40")))
+    }
+
     suspend fun createTask(botId: String) = withContext(Dispatchers.IO) {
         request("POST", "/api/bots/${encodePath(botId)}/tasks", JSONObject())
     }

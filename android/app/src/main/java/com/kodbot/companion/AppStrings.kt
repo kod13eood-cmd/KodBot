@@ -1195,6 +1195,15 @@ object AppStrings {
         "📄  PDF" to "📄  PDF",
         "📎  Any file" to "📎  Всякакъв файл",
         "🖼  Photo or image" to "🖼  Снимка или изображение",
+        "Chats" to "Чатове",
+        "Plan" to "Планиране",
+        "Working now" to "Работят сега",
+        "Schedules, the calendar and run history arrive in the next stage of the approved redesign." to "Графиците, календарът и историята на пусканията идват в следващия етап от одобрения план.",
+        "Live turns, scheduled runs, webhooks and delegations arrive in the next stage of the approved redesign." to "Активните ходове, планираните пускания, уебхуковете и делегациите идват в следващия етап от одобрения план.",
+        "No messages match “{query}”" to "Няма съобщения за „{query}“",
+        "No new notifications" to "Няма нови известия",
+        "Couldn't search. Check the connection and try again." to "Търсенето не успя. Проверете връзката и опитайте отново.",
+        "Couldn't open that search result." to "Резултатът от търсенето не можа да се отвори.",
     )
 
     private fun bots(n: String): String = if (n == "1") "$n бот" else "$n бота"

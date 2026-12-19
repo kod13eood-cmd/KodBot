@@ -130,7 +130,8 @@ class MainActivity : ComponentActivity() {
     private var chats by mutableStateOf<List<ConversationRecord>>(emptyList())
     private var activeChatKey by mutableStateOf<String?>(null)
     private var pendingThreadId: String? = null
-    private var settingsOpen by mutableStateOf(false)
+    private var activeTab by mutableStateOf(MobileTab.CHATS)
+    private var focusMessageId by mutableStateOf<String?>(null)
     private var desktopMode by mutableStateOf(false)
     private var desktopTarget by mutableStateOf<DesktopMode.DesktopTarget?>(null)
     private var desktopSuggestionDismissed by mutableStateOf(false)
@@ -198,7 +199,8 @@ class MainActivity : ComponentActivity() {
                     connection = connection,
                     chats = chats,
                     activeChatKey = activeChatKey,
-                    settingsOpen = settingsOpen,
+                    activeTab = activeTab,
+                    focusMessageId = focusMessageId,
                     desktopMode = desktopMode,
                     desktopTarget = desktopTarget,
                     desktopSuggestionDismissed = desktopSuggestionDismissed,
@@ -223,8 +225,9 @@ class MainActivity : ComponentActivity() {
                     onLogin = ::login,
                     onSelectChat = ::selectChat,
                     onBackToFleet = { activeChatKey = null },
-                    onOpenSettings = ::openSettings,
-                    onCloseSettings = { settingsOpen = false },
+                    onSelectTab = ::selectTab,
+                    onOpenSearchHit = ::openSearchHit,
+                    onFocusMessageHandled = { focusMessageId = null },
                     onDesktopModeChange = ::changeDesktopMode,
                     onDismissDesktopSuggestion = ::dismissDesktopSuggestion,
                     onExitDesktopMode = { changeDesktopMode(false) },
@@ -443,17 +446,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openSettings() {
-        settingsOpen = true
+    private fun selectTab(tab: MobileTab) {
+        activeTab = tab
         settingsMessage = null
         settingsError = null
-        refreshEngines()
+        if (tab == MobileTab.SETTINGS) refreshEngines()
     }
 
     private fun changeDesktopMode(enabled: Boolean) {
         desktopMode = enabled
         desktopSuggestionDismissed = true
-        if (enabled) settingsOpen = false
         displayPreferences.edit()
             .putBoolean("desktopMode", enabled)
             .putBoolean("desktopSuggestionDismissed", true)
@@ -691,7 +693,8 @@ class MainActivity : ComponentActivity() {
                 val chat = CompanionApi(saved).createBot()
                 chats = chats + chat
                 activeChatKey = chat.key
-                settingsOpen = false
+                activeTab = MobileTab.CHATS
+                focusMessageId = null
             } catch (error: Exception) {
                 actionError = error.message ?: "Couldn't create a bot."
             } finally {
@@ -702,7 +705,8 @@ class MainActivity : ComponentActivity() {
 
     private fun selectChat(chat: ConversationRecord) {
         activeChatKey = chat.key
-        settingsOpen = false
+        activeTab = MobileTab.CHATS
+        focusMessageId = null
         val saved = connection ?: return
         lifecycleScope.launch {
             try {
@@ -727,9 +731,36 @@ class MainActivity : ComponentActivity() {
                 api.switchTask(link.botId, link.threadId)
                 chats = api.fleet()
                 activeChatKey = "bot:${link.botId}"
-                settingsOpen = false
+                activeTab = MobileTab.CHATS
+                focusMessageId = null
             } catch (error: Exception) {
                 actionError = error.message ?: "Couldn't open that run."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    private fun openSearchHit(hit: SearchHitRecord) {
+        val saved = connection ?: return
+        lifecycleScope.launch {
+            loading = true
+            actionError = null
+            try {
+                val api = CompanionApi(saved)
+                if (hit.botId != null) {
+                    api.switchTask(hit.botId, hit.threadId)
+                    if (!hit.onActivePath) api.setActiveBranch(hit.botId, hit.messageId)
+                    chats = api.fleet()
+                    activeChatKey = "bot:${hit.botId}"
+                } else if (hit.groupId != null) {
+                    chats = api.fleet()
+                    activeChatKey = "group:${hit.groupId}"
+                }
+                activeTab = MobileTab.CHATS
+                focusMessageId = hit.messageId
+            } catch (error: Exception) {
+                actionError = error.message ?: "Couldn't open that search result."
             } finally {
                 loading = false
             }
@@ -890,7 +921,8 @@ class MainActivity : ComponentActivity() {
         activeChatKey = null
         pendingThreadId = null
         pairingInvite = null
-        settingsOpen = false
+        activeTab = MobileTab.CHATS
+        focusMessageId = null
         actionError = null
     }
 
@@ -916,7 +948,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val CrewGreen = Color(0xFF38D591)
+internal val CrewGreen = Color(0xFF38D591)
 
 data class UpdateUiState(
     val info: AppUpdate? = null,
@@ -931,7 +963,8 @@ private fun KodBotScreen(
     connection: CompanionConnection?,
     chats: List<ConversationRecord>,
     activeChatKey: String?,
-    settingsOpen: Boolean,
+    activeTab: MobileTab,
+    focusMessageId: String?,
     desktopMode: Boolean,
     desktopTarget: DesktopMode.DesktopTarget?,
     desktopSuggestionDismissed: Boolean,
@@ -955,8 +988,9 @@ private fun KodBotScreen(
     onLogin: (String, String, String) -> Unit,
     onSelectChat: (ConversationRecord) -> Unit,
     onBackToFleet: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onCloseSettings: () -> Unit,
+    onSelectTab: (MobileTab) -> Unit,
+    onOpenSearchHit: (SearchHitRecord) -> Unit,
+    onFocusMessageHandled: () -> Unit,
     onDesktopModeChange: (Boolean) -> Unit,
     onDismissDesktopSuggestion: () -> Unit,
     onExitDesktopMode: () -> Unit,
@@ -985,6 +1019,7 @@ private fun KodBotScreen(
     onDisconnect: () -> Unit,
 ) {
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val activeChat = chats.firstOrNull { it.key == activeChatKey }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -1021,8 +1056,8 @@ private fun KodBotScreen(
                 )
             } else {
                 val activeConnection = connection
-                val fleetContent: @Composable (String?) -> Unit = { selected ->
-                    FleetScreen(
+                val chatsContent: @Composable (String?) -> Unit = { selected ->
+                    ChatsScreen(
                         connection = activeConnection,
                         chats = chats,
                         showHiddenBots = showHiddenBots,
@@ -1031,7 +1066,7 @@ private fun KodBotScreen(
                         selectedChatKey = selected,
                         onSelectChat = onSelectChat,
                         onRefresh = onRefresh,
-                        onSettings = onOpenSettings,
+                        onSearch = { searchOpen = true },
                         onCreateBot = onCreateBot,
                         updateState = updateState,
                         onInstallUpdate = onInstallUpdate,
@@ -1043,6 +1078,8 @@ private fun KodBotScreen(
                         connection = activeConnection,
                         compact = compact,
                         loading = loading,
+                        focusMessageId = focusMessageId,
+                        onFocusMessageHandled = onFocusMessageHandled,
                         onBack = onBackToFleet,
                         onSend = onSend,
                         onSendNow = onSendNow,
@@ -1065,7 +1102,8 @@ private fun KodBotScreen(
                         busy = settingsBusy,
                         message = settingsMessage,
                         error = settingsError,
-                        onBack = onCloseSettings,
+                        showBack = false,
+                        onBack = { onSelectTab(MobileTab.CHATS) },
                         onTestServer = onTestServer,
                         onSaveServerAddress = onSaveServerAddress,
                         onRefreshEngines = onRefreshEngines,
@@ -1087,37 +1125,67 @@ private fun KodBotScreen(
                         onDownloadApk = onDownloadApk,
                     )
                 }
-
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val twoPane = TabletLayout.isTwoPane(maxWidth.value)
-                    BackHandler(enabled = settingsOpen || (!twoPane && activeChatKey != null)) {
-                        if (settingsOpen) onCloseSettings() else onBackToFleet()
+                val tabContent: @Composable () -> Unit = {
+                    when (activeTab) {
+                        MobileTab.CHATS -> chatsContent(null)
+                        MobileTab.PLAN -> MobilePlaceholderScreen(MobileTab.PLAN)
+                        MobileTab.ACTIVITY -> MobilePlaceholderScreen(MobileTab.ACTIVITY)
+                        MobileTab.SETTINGS -> settingsContent()
                     }
-                    if (twoPane) {
-                        val fleetWidth = TabletLayout.fleetPaneWidthDp(maxWidth.value).dp
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Box(modifier = Modifier.width(fleetWidth).fillMaxHeight()) {
-                                fleetContent(activeChatKey)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(1.dp)
-                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                            )
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                when {
-                                    settingsOpen -> settingsContent()
-                                    activeChat != null -> chatContent(activeChat, false)
-                                    else -> TabletEmptyState()
-                                }
+                }
+
+                if (searchOpen) {
+                    SearchScreen(
+                        connection = activeConnection,
+                        chats = chats,
+                        onClose = { searchOpen = false },
+                        onOpenHit = { hit ->
+                            searchOpen = false
+                            onOpenSearchHit(hit)
+                        },
+                        onSelectChat = { chat ->
+                            searchOpen = false
+                            onSelectChat(chat)
+                        },
+                    )
+                } else {
+                    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        val paneWidthDp = maxWidth.value
+                        val twoPane = TabletLayout.isTwoPane(paneWidthDp)
+                        BackHandler(enabled = activeTab != MobileTab.CHATS || (!twoPane && activeChatKey != null)) {
+                            when {
+                                activeTab != MobileTab.CHATS -> onSelectTab(MobileTab.CHATS)
+                                !twoPane && activeChatKey != null -> onBackToFleet()
                             }
                         }
-                    } else {
-                        when {
-                            settingsOpen -> settingsContent()
-                            activeChat != null -> chatContent(activeChat, true)
-                            else -> fleetContent(null)
+                        if (twoPane && activeTab == MobileTab.CHATS) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                val fleetWidth = TabletLayout.fleetPaneWidthDp(paneWidthDp).dp
+                                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    Box(modifier = Modifier.width(fleetWidth).fillMaxHeight()) {
+                                        chatsContent(activeChatKey)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .width(1.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                    )
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                        if (activeChat != null) chatContent(activeChat, false) else TabletEmptyState()
+                                    }
+                                }
+                                MobileBottomBar(active = activeTab, onSelect = onSelectTab)
+                            }
+                        } else if (activeTab == MobileTab.CHATS && activeChat != null) {
+                            chatContent(activeChat, true)
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    tabContent()
+                                }
+                                MobileBottomBar(active = activeTab, onSelect = onSelectTab)
+                            }
                         }
                     }
                 }
@@ -1129,7 +1197,8 @@ private fun KodBotScreen(
     if (!desktopMode &&
         !desktopSuggestionDismissed &&
         connection != null &&
-        !settingsOpen &&
+        activeTab == MobileTab.CHATS &&
+        !searchOpen &&
         configuration.screenWidthDp >= 600
     ) {
         AlertDialog(
@@ -1583,6 +1652,8 @@ private fun ChatScreen(
     connection: CompanionConnection,
     compact: Boolean = true,
     loading: Boolean,
+    focusMessageId: String? = null,
+    onFocusMessageHandled: () -> Unit = {},
     onBack: () -> Unit,
     onSend: (ConversationRecord, String, List<PendingAttachment>, (Boolean) -> Unit) -> Unit,
     onSendNow: (ConversationRecord, TranscriptMessage, (Boolean) -> Unit) -> Unit,
@@ -1671,8 +1742,17 @@ private fun ChatScreen(
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { acceptPicked(it) }
     val listState = rememberLazyListState()
     val workingItemIndex = chat.messages.lastIndex + if (chat.busy) 1 else 0
-    LaunchedEffect(chat.messages.lastOrNull()?.id, chat.busy) {
-        if (workingItemIndex >= 0) listState.animateScrollToItem(workingItemIndex)
+    val focusIndex = chat.messages.indexOfFirst { it.id == focusMessageId }
+    var highlightedMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(chat.messages.lastOrNull()?.id, chat.busy, focusMessageId) {
+        if (focusMessageId == null && workingItemIndex >= 0) listState.animateScrollToItem(workingItemIndex)
+    }
+    LaunchedEffect(focusMessageId, focusIndex, chat.messages.size) {
+        if (!focusMessageId.isNullOrBlank() && focusIndex >= 0) {
+            highlightedMessageId = focusMessageId
+            listState.scrollToItem(focusIndex)
+            onFocusMessageHandled()
+        }
     }
 
     val cleanupVoiceNote: () -> Unit = {
@@ -1917,6 +1997,7 @@ private fun ChatScreen(
                     message = message,
                     connection = connection,
                     busy = chat.busy,
+                    highlighted = message.id == highlightedMessageId,
                     onSendNow = { done -> onSendNow(chat, message, done) },
                     onRespond = { card, answer -> onRespond(chat, card, answer) },
                     onOpenLink = onOpenLink,
@@ -2829,6 +2910,7 @@ private fun MessageItem(
     message: TranscriptMessage,
     connection: CompanionConnection,
     busy: Boolean,
+    highlighted: Boolean = false,
     onSendNow: ((Boolean) -> Unit) -> Unit,
     onRespond: (ApprovalCard, String) -> Unit,
     onOpenLink: (MessageLinkRecord) -> Unit,
@@ -2858,6 +2940,7 @@ private fun MessageItem(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (message.role == "user") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    border = if (highlighted) androidx.compose.foundation.BorderStroke(1.5.dp, CrewGreen) else null,
                     modifier = Modifier.fillMaxWidth(0.88f),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
