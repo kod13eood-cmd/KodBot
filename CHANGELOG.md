@@ -2,6 +2,12 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-20 — 0.1.73
+
+- **Local VM viewer through the gateway:** the gateway now tunnels authenticated WebSocket upgrades for `/api/local-computer/viewer/...` to the user's harness over loopback, with the same Host/Origin checks and cookie/auth stripping as its HTTP proxy. This fixes the Linux desktop app opened against an organization gateway showing the VM preview but failing to connect to VNC. Anonymous, wrong-host/origin, and non-viewer upgrades are rejected.
+- **Local VM VNC resilience:** new Local VM images disable TigerVNC's per-IP blacklist (the container's noVNC proxy always appears as `127.0.0.1`, so a few aborted connections could lock the viewer out for everyone). TLS/Origin/Host checks and the VNC password still protect the viewer.
+- Android stays at **0.1.32 (versionCode 33)** — no native changes.
+
 ## 2026-12-20 — 0.1.72
 
 - **Emergency stop:** pressing **Stop** a second time within 5 seconds while a bot is still working now force-kills the running turn immediately — the engine process tree (CLI, shell commands and child tools) is killed instead of waiting for cooperative cancellation, and messages queued behind the stopped turn no longer auto-start a replacement turn. The first press remains the gentle cancel with a grace period.
