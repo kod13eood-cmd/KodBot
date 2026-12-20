@@ -410,6 +410,29 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.73 (2026-12-20)
+
+- Desktop/harness 0.1.73; Android stays **0.1.32 / versionCode 33** (no natively
+  changed files). Gateway now handles authenticated WebSocket upgrades for the
+  Local VM viewer: `/api/local-computer/viewer/...` is tunneled over loopback
+  to the user's harness with the same Host/Origin validation and cookie/auth
+  stripping as the HTTP proxy; anonymous, wrong-host/origin and non-viewer
+  upgrades are rejected. This fixes the Linux desktop app connected through
+  the gateway showing the VM preview but failing to open the noVNC viewer.
+- The managed Local VM image's `start-vnc.sh` now passes `-UseBlacklist=0` to
+  TigerVNC, preventing a few aborted connections through the loopback noVNC
+  proxy from locking the viewer out for everyone. Existing running containers
+  keep their current VNC process until the image is rebuilt/recreated; the
+  container was intentionally not recreated during this deploy.
+- Release assets built by workflow run 50633965891 (v0.1.73): Linux
+  AppImage/deb, Windows NSIS, Android 0.1.32 APK.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for all 26 bots to be idle and taking hot snapshot
+  `hot-20261220-160027`; `/api/about` reports 0.1.73. Gateway returns HTTP 401
+  for unauthenticated viewer WebSocket upgrades and 403 for disallowed hosts,
+  while the harness viewer still serves pages and VNC normally.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.73>
+
 ### Release 0.1.72 (2026-12-20)
 
 - Desktop/harness 0.1.72; Android stays **0.1.32 / versionCode 33** (no native
