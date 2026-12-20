@@ -68,7 +68,7 @@ import { getOrCreateChannel, mirrorDelegationTerminal, mirrorExchange, mirrorRep
 import { searchMessages } from "./message-db.ts";
 import { _loadPending, discardDelegations, drainDelegations, pendingThreads, queueDelegation, type DelegationObserver, type QueueResult, type QueuedDelegation } from "./delegations.ts";
 import { DelegationJobStore, jobId as delegationJobId } from "./delegation-jobs.ts";
-import { drainSteeredMessages, queueSteeredMessage } from "./steer-queue.ts";
+import { discardQueuedSends, drainSteeredMessages, queueSteeredMessage } from "./steer-queue.ts";
 import { EventBus } from "./harness/bus.ts";
 import { ProviderRegistry } from "./harness/registry.ts";
 import { cancelPeerApprovalsFor, dismissStalePeerCards, requestPeerApproval, resolvePeerComms, type ApprovalBus } from "./peer-approval.ts";
@@ -911,12 +911,32 @@ const watchdog = new TurnWatchdog({
 });
 watchdog.start();
 
+/** Emergency stop: a second Stop press for the same bot within this window
+ * escalates from cooperative cancel to an immediate process-tree kill. */
+const EMERGENCY_STOP_WINDOW_MS = 5_000;
+const stopAttempts = new Map<string, { at: number; count: number }>();
+
+function noteStopAttempt(botId: string): boolean {
+  const at = Date.now();
+  const previous = stopAttempts.get(botId);
+  const repeated = Boolean(previous && at - previous.at <= EMERGENCY_STOP_WINDOW_MS);
+  stopAttempts.set(botId, { at, count: repeated ? previous!.count + 1 : 1 });
+  if (stopAttempts.size > 256) {
+    for (const [id, attempt] of stopAttempts) {
+      if (at - attempt.at > EMERGENCY_STOP_WINDOW_MS) stopAttempts.delete(id);
+    }
+  }
+  return repeated;
+}
+
 /** Stop every turn this bot actually has in flight — not only the currently
  * selected task. A running task keeps its own thread even when the person
  * switches to another task; interrupting only bot.threadId would miss the
  * live turn. Busy room threads and detached routine tasks belong to the same
- * bot record, so sweep every task thread and busy room across live engines. */
-async function interruptBotTurns(bot: BotRecord): Promise<void> {
+ * bot record, so sweep every task thread and busy room across live engines.
+ * With `force`, kill each engine's process tree immediately instead of
+ * waiting for cooperative cancellation. */
+async function interruptBotTurns(bot: BotRecord, opts?: { force?: boolean }): Promise<void> {
   const threadIds = new Set<string>([bot.threadId]);
   for (const task of store.tasks(bot.id)) threadIds.add(task.threadId);
   for (const group of store.groups) {
@@ -926,10 +946,33 @@ async function interruptBotTurns(bot: BotRecord): Promise<void> {
   for (const instance of registry.instances()) {
     for (const threadId of threadIds) {
       if (!instance.adapter.hasSession(threadId)) continue;
-      calls.push(instance.adapter.interruptTurn(threadId).catch(() => {}));
+      calls.push(
+        Promise.resolve()
+          .then(() => {
+            if (opts?.force && instance.adapter.forceStopTurn) return instance.adapter.forceStopTurn(threadId);
+            return instance.adapter.interruptTurn(threadId);
+          })
+          .catch(() => {}),
+      );
     }
   }
   await Promise.all(calls);
+}
+
+/** Drop work that would otherwise start itself immediately after an
+ * emergency stop: queued user sends, queued delegations and Work-alone
+ * continuation timers for every thread this bot can run on. */
+function discardWorkQueuedBehindStop(bot: BotRecord): void {
+  discardQueuedSends(store, bot.id);
+  const threadIds = new Set<string>([bot.threadId]);
+  for (const task of store.tasks(bot.id)) threadIds.add(task.threadId);
+  for (const group of store.groups) {
+    if (group.busyBotId === bot.id) threadIds.add(group.threadId);
+  }
+  for (const threadId of threadIds) {
+    cancelFinishTimer(threadId);
+    discardDelegations(commsBus, threadId, delegationObserver);
+  }
 }
 
 bus.subscribe((event: RuntimeEvent) => {
@@ -4563,6 +4606,7 @@ const server = createServer(async (req, res) => {
       // are not the currently selected chat
       await interruptBotTurns(bot);
       stopScreenPoller(bot.id);
+      stopAttempts.delete(bot.id);
       routines!.disableForBot(bot.id);
       webhooks.disableForBot(bot.id);
       lastReply.delete(bot.threadId);
@@ -4895,10 +4939,15 @@ const server = createServer(async (req, res) => {
     if (m && method === "POST") {
       const bot = store.bot(m[1]);
       if (!bot) return json(res, 404, { error: "no such bot" });
+      const force = noteStopAttempt(bot.id);
+      // Drop queued work BEFORE settling: the settle handler drains the
+      // steer queue synchronously, and emergency stop must not let a queued
+      // message launch a replacement turn behind the one being killed.
+      if (force) discardWorkQueuedBehindStop(bot);
       const routineRun = routines!.activeRunForBot(bot.id);
       if (routineRun) await routines!.cancelRun(routineRun.id);
-      await interruptBotTurns(bot);
-      return json(res, 200, { ok: true });
+      await interruptBotTurns(bot, { force });
+      return json(res, 200, { ok: true, forced: force });
     }
 
     // ── tasks: a bot's separate contexts ────────────────────────────────

@@ -353,7 +353,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
     await refreshModels();
     const listeners = new Set<RuntimeEventListener>();
     // one active turn per thread; a second send while busy is a caller bug
-    const active = new Map<string, { stop: () => void; turnId: string; broker?: ReturnType<typeof createPermissionBroker>; steer?: (text: string) => Promise<boolean> }>();
+    const active = new Map<string, { stop: () => void; forceStop: () => void; turnId: string; broker?: ReturnType<typeof createPermissionBroker>; steer?: (text: string) => Promise<boolean> }>();
 
     const emit = (event: RuntimeEvent) => {
       for (const l of [...listeners]) l(event);
@@ -659,8 +659,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       });
 
       const stop = () => killCliTree(child);
-      const live = { stop, turnId, broker } as {
+      const forceStop = () => {
+        killCliTree(child, { force: true });
+        settle(true, "cancelled");
+      };
+      const live = { stop, forceStop, turnId, broker } as {
         stop: () => void;
+        forceStop: () => void;
         turnId: string;
         broker: ReturnType<typeof createPermissionBroker> | undefined;
         steer?: (text: string) => Promise<boolean>;
@@ -735,6 +740,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         },
         sendTurn,
         interruptTurn: async (threadId) => active.get(threadId)?.stop(),
+        forceStopTurn: async (threadId) => active.get(threadId)?.forceStop(),
         steerTurn: async (threadId, text) => active.get(threadId)?.steer?.(text) ?? false,
         respondToRequest: async (threadId, requestId, decision) => {
           // fail-closed by construction: no broker, or an ask that already

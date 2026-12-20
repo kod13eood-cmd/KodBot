@@ -32,6 +32,29 @@ describe("killCliTree", () => {
     }
   });
 
+  it("force option kills a process that ignores SIGTERM", async () => {
+    const child = spawnCli(process.execPath, ["-e", `process.on("SIGTERM", () => {}); console.log("ready"); ${IDLE}`], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    try {
+      await new Promise<void>((resolve) => {
+        let seen = "";
+        child.stdout!.on("data", (chunk) => {
+          seen += String(chunk);
+          if (seen.includes("ready")) resolve();
+        });
+      });
+      killCliTree(child, { force: true });
+      const deadline = Date.now() + 5_000;
+      while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    } finally {
+      killCliTree(child, { force: true });
+    }
+  }, 10_000);
+
   it("reaps a grandchild, not just the process it was handed", async () => {
     // a stand-in CLI: spawns one helper, reports its pid, then idles
     const parent = spawn(

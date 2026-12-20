@@ -219,7 +219,12 @@ export interface ProviderAdapter {
     effortLevels?: readonly EffortLevel[];
   };
   sendTurn(input: SendTurnInput): Promise<TurnStartResult>;
+  /** Cooperative cancel: ask the engine to stop the active turn. */
   interruptTurn(threadId: ThreadId, turnId?: TurnId): Promise<void>;
+  /** Emergency stop: kill the engine process tree immediately and settle the
+   * turn as cancelled without waiting for cooperation. Optional; callers
+   * fall back to interruptTurn for drivers that cannot hard-stop. */
+  forceStopTurn?(threadId: ThreadId): Promise<void> | void;
   /** Deliver text into the running turn without ending it. Returns true when
    * the engine accepted it at a safe point; false means the caller must queue
    * it for the next turn instead. */

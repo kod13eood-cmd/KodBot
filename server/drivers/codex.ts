@@ -94,6 +94,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
     const listeners = new Set<RuntimeEventListener>();
     interface Turn {
       stop: () => void;
+      forceStop: () => void;
       turnId: string;
       asks: Map<string, (behavior: "allow" | "deny" | "answer", message?: string, source?: "user" | "timeout" | "system") => void>;
       /** Codex app-server `turn/steer`, when the running turn id is known. */
@@ -200,6 +201,10 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         active.delete(threadId);
         emit({ ...base(threadId, turnId), type: "turn.completed", ok, stopReason, cost: null, ...(state.usage ? { usage: state.usage } : {}) });
         stop(); // the app-server never exits on its own
+      };
+      const forceStop = () => {
+        killCliTree(child, { force: true });
+        settle(true, "cancelled");
       };
 
       // server→client approval request → canonical request.opened
@@ -427,7 +432,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         }
       });
 
-      active.set(threadId, { stop, turnId, asks });
+      active.set(threadId, { stop, forceStop, turnId, asks });
       emit({ ...base(threadId, turnId), type: "turn.started" });
 
       // handshake + kickoff; any refusal surfaces as failure, not a hang
@@ -556,6 +561,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         },
         sendTurn,
         interruptTurn: async (threadId) => active.get(threadId)?.stop(),
+        forceStopTurn: async (threadId) => active.get(threadId)?.forceStop(),
         steerTurn: async (threadId, text) => active.get(threadId)?.steer?.(text) ?? false,
         respondToRequest: async (threadId, requestId, decision) => {
           const turn = active.get(threadId);

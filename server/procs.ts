@@ -80,8 +80,11 @@ export function describeSpawnFailure(err: NodeJS.ErrnoException, cli: string): S
   return { message: `spawn failed: ${err.message}`, setup: false };
 }
 
-/** Stop a CLI and every process it spawned (MCP proxies included). */
-export function killCliTree(child: ChildProcess): void {
+/** Stop a CLI and every process it spawned (MCP proxies included).
+ * `force: true` skips cooperative SIGTERM and sends SIGKILL straight to the
+ * POSIX process group (Windows taskkill /F is already a force kill) — the
+ * emergency-stop path for a CLI or tool child ignoring the polite signal. */
+export function killCliTree(child: ChildProcess, options?: { force?: boolean }): void {
   const pid = child.pid;
   if (!pid || child.exitCode !== null || child.signalCode !== null) return;
 
@@ -98,11 +101,12 @@ export function killCliTree(child: ChildProcess): void {
     });
     return;
   }
+  const signal = options?.force ? "SIGKILL" : "SIGTERM";
   try {
-    process.kill(-pid, "SIGTERM");
+    process.kill(-pid, signal);
   } catch {
     try {
-      child.kill("SIGTERM");
+      child.kill(signal);
     } catch {
       /* already gone */
     }

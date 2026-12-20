@@ -283,8 +283,9 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       await refreshModels();
       const listeners = new Set<RuntimeEventListener>();
       interface Turn {
-        stop: () => void;
+        stop: (force?: boolean) => void;
         interrupt: () => void;
+        forceStop: () => void;
         turnId: string;
         asks: Map<string, AskResolver>;
         /** ACP `_session/steering`, when the agent advertises it. */
@@ -435,7 +436,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             send({ jsonrpc: "2.0", id, method, params });
           });
 
-        const stop = () => killCliTree(child);
+        const stop = (force = false) => killCliTree(child, { force });
 
         const settle = (ok: boolean, stopReason: string | null, keep = false) => {
           if (state.settled) return;
@@ -490,6 +491,25 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           stop(); // the agent process does not exit on its own
         };
 
+        /** Cooperative cancel sends session/cancel and allows a 5s grace;
+         * a repeated Stop or explicit force request kills the process group
+         * immediately and settles the turn right now. */
+        const requestInterrupt = (force = false) => {
+          if (force) {
+            if (interruptTimer) clearTimeout(interruptTimer);
+            interruptTimer = null;
+            stop(true);
+            settle(true, "cancelled");
+            return;
+          }
+          // Already cancelling: another tap must not postpone settlement.
+          if (interruptTimer) return;
+          if (sessionId) send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
+          else stop();
+          interruptTimer = setTimeout(() => settle(true, "cancelled"), 5_000);
+          interruptTimer.unref?.();
+        };
+
         /** Prompt the process parked for this thread again. The session and
          * its stable system text are already there; only the changing layer
          * and this turn's text go out. */
@@ -503,14 +523,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           turnId = newId();
           if (interruptTimer) clearTimeout(interruptTimer);
           interruptTimer = null;
-          const interrupt = () => {
-            if (sessionId) send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
-            else stop();
-            if (interruptTimer) clearTimeout(interruptTimer);
-            interruptTimer = setTimeout(() => settle(true, "cancelled"), 5_000);
-            interruptTimer.unref?.();
-          };
-          active.set(threadId, { stop, interrupt, turnId, asks });
+          active.set(threadId, { stop, interrupt: requestInterrupt, forceStop: () => requestInterrupt(true), turnId, asks });
           wireSteering();
           emit({ ...base(threadId, turnId), type: "turn.started" });
           emit({
@@ -890,14 +903,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           }
         });
 
-        const interrupt = () => {
-          if (sessionId) send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
-          else stop();
-          if (interruptTimer) clearTimeout(interruptTimer);
-          interruptTimer = setTimeout(() => settle(true, "cancelled"), 5_000);
-          interruptTimer.unref?.();
-        };
-        active.set(threadId, { stop, interrupt, turnId, asks });
+        active.set(threadId, { stop, interrupt: requestInterrupt, forceStop: () => requestInterrupt(true), turnId, asks });
         emit({ ...base(threadId, turnId), type: "turn.started" });
 
         (async () => {
@@ -1095,6 +1101,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           },
           sendTurn,
           interruptTurn: async (threadId) => active.get(threadId)?.interrupt(),
+          forceStopTurn: async (threadId) => active.get(threadId)?.forceStop(),
           steerTurn: async (threadId, text) => active.get(threadId)?.steer?.(text) ?? false,
           respondToRequest: async (threadId, requestId, decision) => {
             const turn = active.get(threadId);

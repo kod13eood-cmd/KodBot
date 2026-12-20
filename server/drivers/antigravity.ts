@@ -147,7 +147,7 @@ export const AntigravityDriver: ProviderDriver<AntigravityConfig> = {
     await refreshModels();
     const listeners = new Set<RuntimeEventListener>();
     // one active turn per thread; a second send while busy is a caller bug
-    const active = new Map<string, { stop: () => void; turnId: string }>();
+    const active = new Map<string, { stop: () => void; forceStop: () => void; turnId: string }>();
     // every live agy child, tracked independently of `active`: a child can
     // hang AFTER emitting `result` (so it's already removed from `active`), and
     // dispose()/stopAll() must still be able to reap it. Removed on process exit.
@@ -373,7 +373,11 @@ export const AntigravityDriver: ProviderDriver<AntigravityConfig> = {
       });
 
       const stop = () => killCliTree(child); // process groups are POSIX-only
-      active.set(threadId, { stop, turnId });
+      const forceStop = () => {
+        killCliTree(child, { force: true });
+        settle(true, "cancelled");
+      };
+      active.set(threadId, { stop, forceStop, turnId });
 
       // 11 min — just above agy's own 10m --print-timeout, so agy normally
       // settles first; this is the backstop for a fully wedged child.
@@ -419,6 +423,7 @@ export const AntigravityDriver: ProviderDriver<AntigravityConfig> = {
         capabilities: { sessionModelSwitch: "in-session", systemChannel: "prompt" },
         sendTurn,
         interruptTurn: async (threadId) => active.get(threadId)?.stop(),
+        forceStopTurn: async (threadId) => active.get(threadId)?.forceStop(),
         respondToRequest: async () => "unavailable" as const, // this engine has no asks to answer
         hasSession: (threadId) => active.has(threadId),
         stopAll: async () => {

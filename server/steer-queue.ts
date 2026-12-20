@@ -62,6 +62,22 @@ export function queueSteeredMessage(
   return message;
 }
 
+/** Emergency stop: drop every queued send for this bot. The words stay in
+ * the transcript as ordinary messages, but the queued affordance is cleared
+ * and the drain will never auto-start another turn behind the stopped one. */
+export function discardQueuedSends(store: SteerStore, botId: string): number {
+  let discarded = 0;
+  for (const [threadId, entry] of queues) {
+    if (entry.botId !== botId) continue;
+    queues.delete(threadId);
+    for (const item of entry.items) {
+      store.patchMessage(threadId, item.messageId, { queued: undefined });
+      discarded += 1;
+    }
+  }
+  return discarded;
+}
+
 /** Drain every queue whose bot is idle: one run per thread, prompt = the
  * queued texts joined with newlines. `userMessage` is the last queued
  * message so the caller's startTurn appends nothing new — the messages are

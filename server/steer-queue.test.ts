@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { drainSteeredMessages, queueSteeredMessage, _queuedCount, type SteerStore } from "./steer-queue.ts";
+import { discardQueuedSends, drainSteeredMessages, queueSteeredMessage, _queuedCount, type SteerStore } from "./steer-queue.ts";
 import type { BotRecord, Message } from "./store.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -102,6 +102,25 @@ describe("steer-queue module", () => {
     // drain-once: a second settle finds nothing and fires nothing
     drainSteeredMessages(store, run);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards one bot's queued sends without touching another bot's queue", () => {
+    const botA = fakeBot("bot-drop", "thread-drop", true);
+    const botB = fakeBot("bot-keep", "thread-keep", true);
+    const store = fakeStore([botA, botB]);
+    queueSteeredMessage(store, botA, "do not run");
+    queueSteeredMessage(store, botB, "keep me");
+
+    expect(discardQueuedSends(store, "bot-drop")).toBe(1);
+    expect(_queuedCount("thread-drop")).toBe(0);
+    expect(store.messages.find((m) => m.text === "do not run")?.queued).toBeUndefined();
+
+    botA.busy = false;
+    botB.busy = false;
+    const run = vi.fn();
+    drainSteeredMessages(store, run);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][1]).toBe("thread-keep");
   });
 
   it("fires nothing when nothing is queued", () => {

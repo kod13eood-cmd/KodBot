@@ -624,6 +624,19 @@ describe("ACP turns (fake CLI)", () => {
     await recorder.until((e) => e.type === "turn.completed");
   });
 
+  it("hard-stops a hung turn immediately and settles it as cancelled", async () => {
+    await create(GrokAgentDriver, "hang");
+    await instance.adapter.sendTurn({ threadId: "t-force", text: "go" });
+    await recorder.until((e) => e.type === "session.started");
+    expect(instance.adapter.hasSession("t-force")).toBe(true);
+    await instance.adapter.forceStopTurn!("t-force");
+    expect(instance.adapter.hasSession("t-force")).toBe(false);
+    expect(recorder.events.find((e) => e.type === "turn.completed")).toMatchObject({
+      ok: true,
+      stopReason: "cancelled",
+    });
+  });
+
   it("interrupt settles a hung turn as cancelled", async () => {
     await create(GrokAgentDriver, "hang");
     await instance.adapter.sendTurn({ threadId: "t-int", text: "go" });

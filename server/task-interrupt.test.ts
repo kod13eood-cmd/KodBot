@@ -3,7 +3,7 @@
 // task switch moved bot.threadId away from the live thread, so /interrupt
 // targeted the newly selected (idle) task and the old turn kept running.
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -133,6 +133,64 @@ posixOnly("stopping a busy bot across tasks and ACP tool details", () => {
       snapshot = await getBot(created.id);
       expect(snapshot.threadId).toBe(threadB);
       const events = readFileSync(join(home, ".kodbot", "events", `${threadA}.ndjson`), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(events.filter((event) => event.type === "turn.completed").at(-1)).toMatchObject({
+        ok: true,
+        stopReason: "cancelled",
+      });
+    },
+    45_000,
+  );
+
+  it(
+    "escalates a second Stop press into an immediate emergency stop and drops queued sends",
+    async () => {
+      rmSync(hangRpcDump, { force: true });
+      const created = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${created.id}`, {
+        modelSelection: { instanceId: "hang", model: "fake-model" },
+      });
+      const botTextBefore = (await getBot(created.id)).messages.filter(
+        (m: any) => m.role === "bot" && m.kind === "text",
+      ).length;
+      expect((await api("POST", `/api/bots/${created.id}/messages`, { text: "emergency job" })).status).toBe(202);
+      await waitFor(async () => (await getBot(created.id)).busy === true, "emergency turn to start");
+      await waitFor(async () => {
+        try {
+          return readFileSync(hangRpcDump, "utf8").includes("session/prompt");
+        } catch {
+          return false;
+        }
+      }, "emergency prompt in flight");
+
+      const queued = await api("POST", `/api/bots/${created.id}/messages`, { text: "queued follow-up after stop" });
+      expect(queued.body.queued).toBe(true);
+
+      // First Stop: cooperative cancel with a grace period.
+      const first = await api("POST", `/api/bots/${created.id}/interrupt`);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ ok: true, forced: false });
+      expect((await getBot(created.id)).busy).toBe(true);
+
+      // Second Stop while it is still active: hard kill now, drop the queue.
+      const second = await api("POST", `/api/bots/${created.id}/interrupt`);
+      expect(second.status).toBe(200);
+      expect(second.body).toMatchObject({ ok: true, forced: true });
+
+      let snapshot = await getBot(created.id);
+      expect(snapshot.busy).toBe(false);
+      expect(snapshot.messages.find((m: any) => m.text === "queued follow-up after stop")?.queued).toBeUndefined();
+
+      // The discarded queue must not start a fresh turn on its own.
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      snapshot = await getBot(created.id);
+      expect(snapshot.busy).toBe(false);
+      expect(snapshot.messages.filter((m: any) => m.role === "user" && m.text === "queued follow-up after stop")).toHaveLength(1);
+      expect(snapshot.messages.filter((m: any) => m.role === "bot" && m.kind === "text")).toHaveLength(botTextBefore);
+
+      const events = readFileSync(join(home, ".kodbot", "events", `${created.threadId}.ndjson`), "utf8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
