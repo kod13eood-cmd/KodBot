@@ -410,6 +410,29 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.71 (2026-12-20)
+
+- Desktop 0.1.71; Android **0.1.32 / versionCode 33** with the desktop-style
+  bot 3-dot menu (keeps Tasks/Pages/Search in chat; adds Pin/Unpin, Chief of
+  Staff, Create/Leave team, Mark as Unread, Edit Profile, Duplicate, Copy
+  conversation ID, Archive and confirmed Delete) and persisted Developer mode
+  (current-task token input/output/total, turns, cost, Auto route and working
+  folder; live reasoning/Thought process over SSE; raw tool/shell commands as
+  monospace running/ok/failed chips; the calm view hides raw tool calls).
+- Companion/gateway allowlists expose narrow `PATCH /api/bots/:id/profile`
+  (presentation/menu fields only), `POST /api/bots/:id/duplicate`, and the
+  confirmed `DELETE /api/bots/:id`; the general bot PATCH remains closed.
+- Release assets built by workflow run 50577450122 (v0.1.71): Linux
+  AppImage/deb, Windows NSIS, stable-signed Android 0.1.32 APK (certificate
+  SHA-256 `0b20035e3dc7726f6a5181824fcb85461c9460588369a610dad53ddcd65c2369`).
+  `android/latest.json` and host `~/.kodbot/android` advertise 0.1.32.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for bots to finish and taking hot snapshot `hot-20261220-061411`;
+  `/api/about` reports 0.1.71, 26 bots and 17 groups idle at restart, and the
+  companion/gateway allowlist includes the bot-menu profile/duplicate/delete
+  routes.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.71>
+
 ### Release 0.1.70 (2026-12-20)
 
 - Desktop 0.1.70; Android **0.1.31 / versionCode 32** with the redesigned

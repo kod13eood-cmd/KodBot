@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "0.1.31",
+  "versionCode": 33,
+  "versionName": "0.1.32",
   "apkUrl": "https://github.com/kod13eood-cmd/kodbot-releases/releases/latest/download/KodBot-android.apk",
-  "notes": "Нов мобилен интерфейс с 4 таба: Чатове, Планиране, Активност и Настройки; глобално търсене с отваряне на точното съобщение, график и календар, активност на живо, групирани настройки с търсене, теми System/Dark/Light и подобрен чат.",
-  "publishedAt": "2026-12-20T02:10:18Z"
+  "notes": "Менюто на бота вече е като в desktop версията (Pin, Chief of Staff, екип, Edit Profile, Duplicate, Copy ID, Archive и Delete с потвърждение), а Developer mode показва токени, цена, Auto route, работна папка, мислене на живо и shell/tool команди със статус.",
+  "publishedAt": "2026-12-20T04:15:54Z"
 }
