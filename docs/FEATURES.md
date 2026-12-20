@@ -143,6 +143,15 @@ Status keys:
   scope is resolved on the server for status, provisioning, exec, and
   screenshots.
 
+### Native Android shell — Live
+
+- Android uses four bottom tabs: **Chats**, **Plan**, **Activity**, and **Settings**.
+- **Chats** has a search icon next to notifications that opens full-screen search across bots, rooms and transcripts; opening a result jumps to the exact task/branch/message and highlights it. The home groups working bots, rooms and teams, with filter chips, a needs-you banner, a notifications sheet and a new-bot FAB.
+- **Plan** lists upcoming schedules by day with a week strip and month calendar, keeps run history, and edits routines in a bottom sheet (once, daily, interval, weekdays, time window, duration, CREW or Cloud VM, run now, pause, delete). Phone-safe companion and gateway routes cover routines, routine runs, jobs, usage caps and about; webhooks, API keys and host settings stay on the computer.
+- **Activity** merges routine runs, webhook runs, delegations and live busy turns into one filterable timeline (attention/running/done) with a detail sheet for output/error, open chat, cancel run and run again. The bottom nav carries an attention badge.
+- **Settings** is a searchable grouped home with Connection, Preferences, Notifications, Models & engines, Teams, Knowledge, Voice, Usage & limits, Updates and About subpages. Theme preference is persisted as System, Dark or Light; usage shows this month and today for a selected bot with read-only caps.
+- **Chat** has a model/status header, task chip, message avatars, day separators and in-chat message search. New copy is localized in English and Bulgarian.
+
 ### Bulgarian on Android — Live
 
 - The Android app has a full Bulgarian interface and a **Language** switch in
@@ -375,7 +384,7 @@ images are filled from a cached merchant-listing preview (Open Graph /
 JSON-LD); an image opens full screen, and **View details** shows the cached
 title, description, price, store, and image inside KodBot. The **Buy now** link
 opens the merchant externally; KodBot never fakes a checkout or claims a
-purchase completed. The Android companion 0.1.30 renders the same cards with
+purchase completed. The Android companion renders the same cards with
 phone-sized images, pinch-to-zoom full screen, a bottom-sheet reader, and a
 retry action.
 

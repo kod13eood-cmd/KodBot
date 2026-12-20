@@ -2,6 +2,16 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-20 — 0.1.70
+
+- **Android 0.1.31 (versionCode 32)** replaces the long scrolling native screen with four tabs: **Chats**, **Plan**, **Activity**, and **Settings** in the dark KodBot identity with a mint accent.
+- **Chats:** the search icon next to notifications opens full-screen search across bots, rooms and transcripts; a result jumps to the exact message with scroll and highlight. The home groups working bots, rooms and teams with filter chips, a needs-you banner and a notifications sheet.
+- **Plan:** upcoming schedules grouped by day, a week strip and month calendar, run history, and a bottom-sheet routine editor (once, daily, interval) with run now, pause and delete. The companion and gateway allowlists now permit routines, routine runs, jobs, usage caps and about for paired phones; webhooks, API keys and host settings stay on the computer.
+- **Activity:** one timeline for routine runs, webhooks, delegations and live busy turns with attention/running/done filters and a detail sheet (open chat, cancel run, run again). Bottom navigation shows an attention badge.
+- **Settings:** searchable grouped home with Connection, Preferences, Notifications, Models & engines, Teams, Knowledge, Voice, Usage & limits, Updates and About subpages. Adds persisted System/Dark/Light themes and read-only usage/cap visibility for the month and a selected bot.
+- **Chat polish:** model/status header, task chip, message avatars, day separators and in-chat message search.
+- All new Android copy is localized in English and Bulgarian.
+
 ## 2026-12-07 — 0.1.69
 
 - **Shopping cards:** when a bot's product list has no image URL, KodBot fetches the merchant listing once and fills the card from its Open Graph / JSON-LD data. Images are cached on the harness and served locally, so most cards render without hotlink failures.

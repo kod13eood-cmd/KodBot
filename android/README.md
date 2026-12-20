@@ -20,6 +20,8 @@ approval flow. The phone does not receive a general shell endpoint.
   approval, question, completion, and routine-failure events.
 - Long-press any answer to select and copy text, then paste it into the
   composer with the normal Android text controls.
+- **Four-tab native shell:** Chats, Plan, Activity and Settings in the KodBot dark mint identity, with System/Dark/Light themes and English/Bulgarian copy. Chats has full-screen search that jumps to the exact message, grouped lists, a notifications sheet and filter chips.
+- **Plan:** upcoming schedules, week strip and month calendar, run history, and a bottom-sheet routine editor; **Activity:** a unified timeline for routine runs, webhooks, delegations and live turns with attention/running/done filters and cancel/run-again actions; **Settings:** searchable grouped subpages for connection, preferences, notifications, models, teams, knowledge, voice, usage and updates.
 - **Tablet and wide-window layout:** from 600dp wide the fleet becomes a left
   navigation column and the chat or settings open on the right. The breakpoint
   is width-only so opening the keyboard cannot flip the layout and drop the
