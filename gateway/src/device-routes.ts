@@ -112,6 +112,20 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/api\/threads\/[\w-]+\/export$/ },
   { method: "POST", path: /^\/api\/threads\/[\w-]+\/respond$/ },
   { method: "GET", path: /^\/api\/search$/ },
+  // Scheduling: the phone may read, create, edit, pause, run and cancel its
+  // schedules, and mark their runs seen. Webhooks, API keys and host settings
+  // remain on the computer.
+  { method: "GET", path: /^\/api\/routines$/ },
+  { method: "POST", path: /^\/api\/routines$/ },
+  { method: "PATCH", path: /^\/api\/routines\/[\w-]+$/ },
+  { method: "DELETE", path: /^\/api\/routines\/[\w-]+$/ },
+  { method: "POST", path: /^\/api\/routines\/[\w-]+\/run$/ },
+  { method: "POST", path: /^\/api\/routine-runs\/[\w-]+\/(cancel|seen)$/ },
+  // Read-only job/usage/version metadata for Activity and Settings. These
+  // disclose no provider keys or webhook secrets.
+  { method: "GET", path: /^\/api\/jobs$/ },
+  { method: "GET", path: /^\/api\/usage\/caps$/ },
+  { method: "GET", path: /^\/api\/about$/ },
   { method: "GET", path: /^\/api\/listings\/preview$/ },
   { method: "GET", path: /^\/api\/listings\/[a-f0-9]{32}\/image$/ },
 ];
@@ -146,7 +160,6 @@ const EXPLAINED: ReadonlyArray<{ path: RegExp; error: string }> = [
     error: "webhooks are set up on your computer",
   },
   { path: /^\/api\/connectors(\/|$)/, error: "connected apps are set up on your computer" },
-  { path: /^\/api\/routines(\/|$)/, error: "routines are set up on your computer" },
   { path: /^\/api\/teams(\/|$)/, error: "teams are imported and exported on your computer" },
 ];
 

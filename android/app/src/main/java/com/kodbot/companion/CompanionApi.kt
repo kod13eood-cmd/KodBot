@@ -530,6 +530,50 @@ class CompanionApi(private val connection: CompanionConnection) {
         parseSearchHits(JSONObject(request("GET", "/api/search?q=$encoded&limit=40")))
     }
 
+    suspend fun routines(): RoutinesResponse = withContext(Dispatchers.IO) {
+        parseRoutinesResponse(JSONObject(request("GET", "/api/routines")))
+    }
+
+    suspend fun createRoutine(draft: RoutineDraft): RoutineRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("POST", "/api/routines", draft.toJson()))
+        parseRoutine(response.optJSONObject("routine"))
+            ?: throw IOException("The computer didn't return the new schedule.")
+    }
+
+    suspend fun updateRoutine(id: String, draft: RoutineDraft): RoutineRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("PATCH", "/api/routines/${encodePath(id)}", draft.toJson(includeEnabled = true)))
+        parseRoutine(response.optJSONObject("routine"))
+            ?: throw IOException("The computer didn't return the updated schedule.")
+    }
+
+    suspend fun patchRoutine(id: String, patch: JSONObject): RoutineRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("PATCH", "/api/routines/${encodePath(id)}", patch))
+        parseRoutine(response.optJSONObject("routine"))
+            ?: throw IOException("The computer didn't return the updated schedule.")
+    }
+
+    suspend fun deleteRoutine(id: String) = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/routines/${encodePath(id)}")
+    }
+
+    suspend fun runRoutine(id: String): RoutineRunRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("POST", "/api/routines/${encodePath(id)}/run", JSONObject()))
+        parseRoutineRun(response.optJSONObject("run"))
+            ?: throw IOException("The computer didn't return the new run.")
+    }
+
+    suspend fun cancelRoutineRun(runId: String): RoutineRunRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("POST", "/api/routine-runs/${encodePath(runId)}/cancel", JSONObject()))
+        parseRoutineRun(response.optJSONObject("run"))
+            ?: throw IOException("The computer didn't return the cancelled run.")
+    }
+
+    suspend fun markRoutineRunSeen(runId: String): RoutineRunRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("POST", "/api/routine-runs/${encodePath(runId)}/seen", JSONObject()))
+        parseRoutineRun(response.optJSONObject("run"))
+            ?: throw IOException("The computer didn't return the updated run.")
+    }
+
     suspend fun createTask(botId: String) = withContext(Dispatchers.IO) {
         request("POST", "/api/bots/${encodePath(botId)}/tasks", JSONObject())
     }

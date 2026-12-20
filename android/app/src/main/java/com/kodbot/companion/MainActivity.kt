@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
     private var pendingThreadId: String? = null
     private var activeTab by mutableStateOf(MobileTab.CHATS)
     private var focusMessageId by mutableStateOf<String?>(null)
+    private var planRevision by mutableStateOf(0)
     private var desktopMode by mutableStateOf(false)
     private var desktopTarget by mutableStateOf<DesktopMode.DesktopTarget?>(null)
     private var desktopSuggestionDismissed by mutableStateOf(false)
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
                     activeChatKey = activeChatKey,
                     activeTab = activeTab,
                     focusMessageId = focusMessageId,
+                    planRefreshTick = planRevision,
                     desktopMode = desktopMode,
                     desktopTarget = desktopTarget,
                     desktopSuggestionDismissed = desktopSuggestionDismissed,
@@ -930,6 +932,7 @@ class MainActivity : ComponentActivity() {
         when (frame.optString("kind")) {
             "hello" -> if (!frame.optBoolean("resumed")) refreshFleet()
             "message", "message.patch", "bot", "bot.deleted", "group", "group.deleted", "notify" -> refreshFleet()
+            "routine", "routine.run", "routine.deleted" -> planRevision += 1
             "unauthorized" -> {
                 val wasSession = connection?.kind == "session"
                 CompanionStreamService.stop(this)
@@ -965,6 +968,7 @@ private fun KodBotScreen(
     activeChatKey: String?,
     activeTab: MobileTab,
     focusMessageId: String?,
+    planRefreshTick: Int,
     desktopMode: Boolean,
     desktopTarget: DesktopMode.DesktopTarget?,
     desktopSuggestionDismissed: Boolean,
@@ -1128,7 +1132,11 @@ private fun KodBotScreen(
                 val tabContent: @Composable () -> Unit = {
                     when (activeTab) {
                         MobileTab.CHATS -> chatsContent(null)
-                        MobileTab.PLAN -> MobilePlaceholderScreen(MobileTab.PLAN)
+                        MobileTab.PLAN -> PlanScreen(
+                            connection = activeConnection,
+                            chats = chats,
+                            refreshTick = planRefreshTick,
+                        )
                         MobileTab.ACTIVITY -> MobilePlaceholderScreen(MobileTab.ACTIVITY)
                         MobileTab.SETTINGS -> settingsContent()
                     }
