@@ -423,8 +423,11 @@ once; after that, releases update in place.
   Windows NSIS, stable-signed Android 0.1.31 APK (certificate SHA-256
   `0b20035e3dc7726f6a5181824fcb85461c9460588369a610dad53ddcd65c2369`).
   `android/latest.json` and host `~/.kodbot/android` advertise 0.1.31.
-- Live harness/UI/companion/gateway were not restarted for this release; the
-  expanded companion/gateway allowlist deploys with the next host deploy.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` from the
+  0.1.70 build after hot snapshot `hot-20261220-043627`; `/api/about` reports
+  0.1.70, 26 bots and 17 groups idle at restart, and the companion/gateway
+  allowlist includes routines, routine runs, jobs, usage caps and about.
+  Host Android manifest/APK advertise 0.1.31 / versionCode 32.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.70>
 
 ### Release 0.1.69 (2026-12-07)
