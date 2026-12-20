@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { get as httpGet } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
@@ -357,5 +358,63 @@ describe("gateway HTTP auth", () => {
     expect(logout.status).toBe(200);
     const me = await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${token}` } });
     expect(me.status).toBe(401);
+  });
+});
+
+describe("gateway host check", () => {
+  let hostServer: Server;
+  let hostRoot = "";
+  let hostBase = "";
+
+  beforeEach(async () => {
+    hostRoot = mkdtempSync(join(tmpdir(), "kodbot-gateway-host-"));
+    const hostConfig = loadGatewayConfig({
+      ...process.env,
+      OC_GATEWAY_DATA_DIR: join(hostRoot, "control"),
+      OC_GATEWAY_TENANTS_DIR: join(hostRoot, "tenants"),
+      OC_GATEWAY_OWNER_DATA_DIR: join(hostRoot, "owner"),
+      OC_GATEWAY_BOOTSTRAP: "1",
+      OC_GATEWAY_PUBLIC_ORIGIN: "http://gateway.example.com:8780",
+    });
+    const hostStore = new GatewayStore(hostConfig.dataDir);
+    const hostAuth = new AuthService(hostStore, hostConfig);
+    hostServer = createGatewayServer({ config: hostConfig, store: hostStore, auth: hostAuth, serveStatic: false });
+    await new Promise<void>((resolve) => hostServer.listen(0, "127.0.0.1", resolve));
+    const address = hostServer.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    hostBase = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => hostServer.close(() => resolve()));
+    rmSync(hostRoot, { recursive: true, force: true });
+  });
+
+  const healthStatus = (host: string) =>
+    new Promise<number>((resolve, reject) => {
+      const url = new URL(hostBase);
+      const req = httpGet(
+        { hostname: url.hostname, port: url.port, path: "/api/health", headers: { host } },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+    });
+
+  it("matches the public hostname regardless of the port in the Host header", async () => {
+    // A reverse proxy (or a link generated without the gateway port) sends
+    // the bare hostname; the configured entry carries :8780. The hostname
+    // is the trust boundary — the port representation must not 403 it.
+    expect(await healthStatus("gateway.example.com:8780")).toBe(200);
+    expect(await healthStatus("gateway.example.com")).toBe(200);
+    expect(await healthStatus("gateway.example.com:9999")).toBe(200);
+  });
+
+  it("still rejects unknown and look-alike hosts", async () => {
+    expect(await healthStatus("evil.example.com")).toBe(403);
+    expect(await healthStatus("sub.gateway.example.com")).toBe(403);
+    expect(await healthStatus("gateway.example.com.evil.com")).toBe(403);
   });
 });

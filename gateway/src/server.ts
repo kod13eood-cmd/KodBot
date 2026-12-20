@@ -126,21 +126,35 @@ function clientIp(req: IncomingMessage, config: GatewayConfig): string | undefin
   return req.socket.remoteAddress ?? undefined;
 }
 
+/** The hostname part of a Host value or an allowed-hosts entry: brackets
+ * and a single trailing :port are stripped, anything else (bare IPv6) is
+ * kept whole. Null for an empty or malformed bracketed value. */
+function hostName(value: string): string | null {
+  const text = value.trim().toLowerCase();
+  if (!text) return null;
+  if (text.startsWith("[")) {
+    const close = text.indexOf("]");
+    if (close < 0) return null;
+    return text.slice(1, close);
+  }
+  const firstColon = text.indexOf(":");
+  const lastColon = text.lastIndexOf(":");
+  if (firstColon >= 0 && firstColon === lastColon) return text.slice(0, firstColon);
+  return text;
+}
+
 function allowedHost(config: GatewayConfig, host: string | undefined): boolean {
   if (!host) return false;
   const value = host.trim().toLowerCase();
-  if (config.allowedHosts.some((entry) => entry === value)) return true;
-  let hostname = value;
-  if (value.startsWith("[")) {
-    const close = value.indexOf("]");
-    if (close < 0) return false;
-    hostname = value.slice(1, close);
-  } else {
-    const firstColon = value.indexOf(":");
-    const lastColon = value.lastIndexOf(":");
-    if (firstColon >= 0 && firstColon === lastColon) hostname = value.slice(0, firstColon);
-  }
-  if (config.allowedHosts.some((entry) => entry === hostname)) return true;
+  if (!value) return false;
+  const hostname = hostName(value);
+  if (!hostname) return false;
+  if (config.allowedHosts.some((entry) => entry.trim().toLowerCase() === value)) return true;
+  // Entries may carry a port (the public origin does: "host:8780") while a
+  // reverse proxy or a generated link sends the bare hostname. The hostname
+  // is the DNS-rebinding trust boundary, so compare hostnames port-free on
+  // both sides — a port in a Host header cannot widen trust to another name.
+  if (config.allowedHosts.some((entry) => hostName(entry) === hostname)) return true;
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "0:0:0:0:0:0:0:1";
 }
 
