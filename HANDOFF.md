@@ -10,7 +10,7 @@ encrypted archive, or a direct `scp`/`rsync` between trusted machines. Never
 paste a private key or API key into a prompt, an issue, a commit, or a chat
 transcript.
 
-Last reviewed: **2026-11-12**.
+Last reviewed: **2026-12-20**.
 
 ## 1. Source of truth
 
@@ -23,8 +23,8 @@ Last reviewed: **2026-11-12**.
 | GitHub remote | `git@github.com:kod13eood-cmd/KodBot.git` |
 | Gitea remote | `ssh://git@llm1:2222/deso/kodbot.git` |
 | Android release branch | `android-release` (APK-only branch) |
-| App version | `0.1.69` |
-| Android version | `0.1.30` / versionCode `31` |
+| App version | `0.1.70` |
+| Android version | `0.1.31` / versionCode `32` |
 
 There is also a stale remote checkout at `paperclipi7:~/Developer/OpenBot`;
 it is not the deployment source. The canonical source is the owner working
@@ -409,6 +409,23 @@ once; after that, releases update in place.
   `/api/usage/caps` verified. Release assets include the stable-signed Android
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
+
+### Release 0.1.70 (2026-12-20)
+
+- Desktop 0.1.70; Android **0.1.31 / versionCode 32** with the redesigned
+  native four-tab shell (Chats, Plan, Activity, Settings), full-screen search
+  with exact-message jump/highlight, plan editor/calendar/history, unified
+  activity timeline, grouped searchable settings, System/Dark/Light themes and
+  chat header/task chip/day separators/in-chat search. Companion and gateway
+  allowlists now admit the phone-safe routines, routine-run, jobs, usage-cap
+  and about routes; webhooks, API keys and host settings stay on the computer.
+- Release assets built by workflow run 50568156589: Linux AppImage/deb,
+  Windows NSIS, stable-signed Android 0.1.31 APK (certificate SHA-256
+  `0b20035e3dc7726f6a5181824fcb85461c9460588369a610dad53ddcd65c2369`).
+  `android/latest.json` and host `~/.kodbot/android` advertise 0.1.31.
+- Live harness/UI/companion/gateway were not restarted for this release; the
+  expanded companion/gateway allowlist deploys with the next host deploy.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.70>
 
 ### Release 0.1.69 (2026-12-07)
 
