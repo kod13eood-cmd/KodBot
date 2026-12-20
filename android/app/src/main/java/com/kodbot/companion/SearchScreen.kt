@@ -126,7 +126,7 @@ fun SearchScreen(
                     modifier = Modifier.weight(1f).height(42.dp),
                     shape = RoundedCornerShape(15.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, CrewGreen.copy(alpha = 0.32f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 11.dp),
@@ -135,7 +135,7 @@ fun SearchScreen(
                         Icon(
                             Icons.Filled.Search,
                             contentDescription = null,
-                            tint = CrewGreen,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(17.dp),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -145,7 +145,7 @@ fun SearchScreen(
                             modifier = Modifier.weight(1f).focusRequester(focusRequester),
                             singleLine = true,
                             textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
-                            cursorBrush = SolidColor(CrewGreen),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                             decorationBox = { inner ->
@@ -203,7 +203,7 @@ fun SearchScreen(
 
             if (loading) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 8.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp).align(Alignment.CenterEnd), strokeWidth = 2.dp, color = CrewGreen)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp).align(Alignment.CenterEnd), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -246,7 +246,7 @@ fun SearchScreen(
                                 item(key = "search-error") {
                                     SearchMessageCard(
                                         text = "Couldn't search. Check the connection and try again.",
-                                        tone = Color(0xFFFF7A72),
+                                        tone = MaterialTheme.colorScheme.error,
                                     )
                                 }
                             }
@@ -291,10 +291,10 @@ private fun SearchHint(title: String, body: String) {
         Surface(
             modifier = Modifier.size(52.dp),
             shape = RoundedCornerShape(17.dp),
-            color = CrewGreen.copy(alpha = 0.12f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = CrewGreen)
+                Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         Spacer(Modifier.height(13.dp))
@@ -368,12 +368,12 @@ private fun SearchHitCard(hit: SearchHitRecord, sourceChat: ConversationRecord?,
                 Surface(
                     modifier = Modifier.size(32.dp),
                     shape = RoundedCornerShape(11.dp),
-                    color = if (hit.botId != null) CrewGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                    color = if (hit.botId != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             if (hit.botId != null) hit.name.take(1).uppercase() else "#",
-                            color = if (hit.botId != null) CrewGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (hit.botId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                         )
@@ -419,14 +419,16 @@ private fun SearchHitCard(hit: SearchHitRecord, sourceChat: ConversationRecord?,
 @Composable
 private fun HighlightedSnippet(hit: SearchHitRecord, userRole: Boolean) {
     val parts = remember(hit) { highlightParts(hit) }
-    val annotated = remember(parts) {
+    val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.23f)
+    val highlightColor = MaterialTheme.colorScheme.onSurface
+    val annotated = remember(parts, highlightBackground, highlightColor) {
         buildAnnotatedString {
             append(parts.before)
             if (parts.match.isNotEmpty()) {
                 withStyle(
                     SpanStyle(
-                        background = CrewGreen.copy(alpha = 0.23f),
-                        color = Color(0xFFC8FFE6),
+                        background = highlightBackground,
+                        color = highlightColor,
                         fontWeight = FontWeight.SemiBold,
                     ),
                 ) { append(parts.match) }

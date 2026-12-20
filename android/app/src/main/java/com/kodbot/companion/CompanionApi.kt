@@ -149,6 +149,8 @@ data class TranscriptMessage(
     val link: MessageLinkRecord? = null,
     /** A self-contained page the bot wrote this turn. */
     val page: PageArtifactRecord? = null,
+    /** Server timestamp for day separators; 0 when an older frame omits it. */
+    val at: Long = 0L,
 )
 
 data class ModelSelectionRecord(
@@ -536,6 +538,17 @@ class CompanionApi(private val connection: CompanionConnection) {
 
     suspend fun jobs(): List<DelegationJobRecord> = withContext(Dispatchers.IO) {
         parseDelegationJobs(JSONObject(request("GET", "/api/jobs")))
+    }
+
+    suspend fun about(): AboutRecord = withContext(Dispatchers.IO) {
+        parseAbout(JSONObject(request("GET", "/api/about")))
+    }
+
+    suspend fun usageCaps(botId: String? = null): UsageCapsRecord = withContext(Dispatchers.IO) {
+        val query = botId?.takeIf(String::isNotBlank)?.let {
+            "?botId=" + URLEncoder.encode(it, Charsets.UTF_8.name())
+        }.orEmpty()
+        parseUsageCaps(JSONObject(request("GET", "/api/usage/caps$query")))
     }
 
     suspend fun createRoutine(draft: RoutineDraft): RoutineRecord = withContext(Dispatchers.IO) {
@@ -1104,6 +1117,7 @@ class CompanionApi(private val connection: CompanionConnection) {
                 card = card,
                 link = link,
                 page = page,
+                at = optLong("at", optLong("createdAt", 0L)),
             )
         }
     }

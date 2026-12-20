@@ -25,10 +25,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,12 +57,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -83,6 +88,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,11 +97,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +119,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -141,6 +151,7 @@ class MainActivity : ComponentActivity() {
     private var desktopTarget by mutableStateOf<DesktopMode.DesktopTarget?>(null)
     private var desktopSuggestionDismissed by mutableStateOf(false)
     private var appLanguage by mutableStateOf(AppLanguage.EN)
+    private var appTheme by mutableStateOf(AppTheme.SYSTEM)
     private var showHiddenBots by mutableStateOf(false)
     private var showGroups by mutableStateOf(true)
     private var engines by mutableStateOf<List<EngineRecord>>(emptyList())
@@ -173,6 +184,7 @@ class MainActivity : ComponentActivity() {
         connectionStore = ConnectionStore(this)
         displayPreferences = getSharedPreferences("kodbot.mobile.display", MODE_PRIVATE)
         appLanguage = LanguageStore.load(this)
+        appTheme = ThemeStore.load(this)
         showHiddenBots = displayPreferences.getBoolean("showHiddenBots", false)
         showGroups = displayPreferences.getBoolean("showGroups", true)
         desktopMode = displayPreferences.getBoolean("desktopMode", false)
@@ -187,18 +199,25 @@ class MainActivity : ComponentActivity() {
         CompanionStreamService.ensureChannels(this)
 
         setContent {
-            CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
+            val darkTheme = when (appTheme) {
+                AppTheme.SYSTEM -> isSystemInDarkTheme()
+                AppTheme.DARK -> true
+                AppTheme.LIGHT -> false
+            }
+            val view = LocalView.current
+            SideEffect {
+                window.statusBarColor = if (darkTheme) 0xFF101312.toInt() else 0xFFF5F7F5.toInt()
+                window.navigationBarColor = if (darkTheme) 0xFF101312.toInt() else 0xFFF5F7F5.toInt()
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+            CompositionLocalProvider(
+                LocalAppLanguage provides appLanguage,
+                LocalKodBotDark provides darkTheme,
+            ) {
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = CrewGreen,
-                    onPrimary = Color(0xFF07130D),
-                    background = Color(0xFF101312),
-                    surface = Color(0xFF191D1B),
-                    surfaceVariant = Color(0xFF242A27),
-                    onBackground = Color(0xFFF2F5F3),
-                    onSurface = Color(0xFFF2F5F3),
-                    onSurfaceVariant = Color(0xFFB9C3BD),
-                ),
+                colorScheme = if (darkTheme) kodBotDarkColorScheme() else kodBotLightColorScheme(),
             ) {
                 KodBotScreen(
                     connection = connection,
@@ -224,6 +243,8 @@ class MainActivity : ComponentActivity() {
                     updateState = updateState,
                     appVersion = appVersionName,
                     onLanguageChange = ::setLanguage,
+                    theme = appTheme,
+                    onThemeChange = ::setTheme,
                     onCheckForUpdates = { checkForUpdates(manual = true) },
                     onInstallUpdate = ::installUpdate,
                     onDownloadApk = ::downloadApk,
@@ -465,6 +486,11 @@ class MainActivity : ComponentActivity() {
         settingsMessage = null
         settingsError = null
         if (tab == MobileTab.SETTINGS) refreshEngines()
+    }
+
+    private fun setTheme(theme: AppTheme) {
+        appTheme = theme
+        ThemeStore.save(this, theme)
     }
 
     private fun changeDesktopMode(enabled: Boolean) {
@@ -1019,8 +1045,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val CrewGreen = Color(0xFF38D591)
-
 data class UpdateUiState(
     val info: AppUpdate? = null,
     val checking: Boolean = false,
@@ -1087,6 +1111,8 @@ private fun KodBotScreen(
     onSetAutoModel: (ConversationRecord, Boolean, List<ModelSelectionRecord>) -> Unit,
     onSetEconomyModel: (ConversationRecord, Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    theme: AppTheme,
+    onThemeChange: (AppTheme) -> Unit,
     onCreateTeam: (ConversationRecord, String) -> Unit,
     onOpenReport: (MessageLinkRecord) -> Unit,
     onJoinTeam: (ConversationRecord, String) -> Unit,
@@ -1103,13 +1129,13 @@ private fun KodBotScreen(
             if (error != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF4A211F)),
+                    colors = CardDefaults.cardColors(containerColor = kbErrorSurface()),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(tr(error), modifier = Modifier.weight(1f), color = Color(0xFFFFDAD6))
+                        Text(tr(error), modifier = Modifier.weight(1f), color = kbErrorOnSurface())
                         TextButton(onClick = onDismissError) { Text(tr("Dismiss")) }
                     }
                 }
@@ -1152,6 +1178,7 @@ private fun KodBotScreen(
                     ChatScreen(
                         chat = chat,
                         connection = activeConnection,
+                        engines = engines,
                         compact = compact,
                         loading = loading,
                         focusMessageId = focusMessageId,
@@ -1189,6 +1216,8 @@ private fun KodBotScreen(
                         onSetAutoModel = onSetAutoModel,
                         onSetEconomyModel = onSetEconomyModel,
                         onLanguageChange = onLanguageChange,
+                        theme = theme,
+                        onThemeChange = onThemeChange,
                         onCreateTeam = onCreateTeam,
                         onJoinTeam = onJoinTeam,
                         onLeaveTeam = onLeaveTeam,
@@ -1497,7 +1526,7 @@ private fun FleetChatCard(
                     if (chat.teamIsLeader) {
                         Text(tr("  leader"),
                             style = MaterialTheme.typography.labelSmall,
-                            color = CrewGreen,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -1524,7 +1553,7 @@ private fun FleetChatCard(
                 WorkingBadge()
                 if (chat.unreadBadge) Spacer(Modifier.width(8.dp))
             }
-            if (chat.unreadBadge) Surface(modifier = Modifier.size(9.dp), shape = CircleShape, color = CrewGreen) {}
+            if (chat.unreadBadge) Surface(modifier = Modifier.size(9.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
         }
     }
 }
@@ -1567,7 +1596,7 @@ private fun FleetScreen(
                             tr(if (workingCount == 1) "1 working now" else "$workingCount working now"),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = CrewGreen,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -1585,7 +1614,7 @@ private fun FleetScreen(
         updateState.info?.let { update ->
             Card(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = CardDefaults.cardColors(containerColor = CrewGreen.copy(alpha = 0.12f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1593,7 +1622,7 @@ private fun FleetScreen(
                             Text(tr("KodBot ${update.versionName} is available"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CrewGreen,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             if (update.notes.isNotBlank()) {
                                 Text(
@@ -1616,7 +1645,7 @@ private fun FleetScreen(
                             tr(it),
                             modifier = Modifier.padding(top = 6.dp),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFFF8A80),
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -1737,6 +1766,7 @@ private fun TabletEmptyState() {
 private fun ChatScreen(
     chat: ConversationRecord,
     connection: CompanionConnection,
+    engines: List<EngineRecord>,
     compact: Boolean = true,
     loading: Boolean,
     focusMessageId: String? = null,
@@ -1754,6 +1784,8 @@ private fun ChatScreen(
     var pagesOpen by remember(chat.key) { mutableStateOf(false) }
     var tasksOpen by remember(chat.key) { mutableStateOf(false) }
     var botMenuOpen by remember(chat.key) { mutableStateOf(false) }
+    var inChatSearchOpen by remember(chat.key) { mutableStateOf(false) }
+    var localFocusMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
     var pageViewer by remember(chat.key) { mutableStateOf<PageArtifactRecord?>(null) }
     var attachments by rememberSaveable(chat.key) { mutableStateOf(emptyList<PendingAttachment>()) }
     var sending by rememberSaveable(chat.key) { mutableStateOf(false) }
@@ -1827,19 +1859,38 @@ private fun ChatScreen(
     val pickDocuments = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { acceptPicked(it) }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { acceptPicked(it) }
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { acceptPicked(it) }
+    val language = LocalAppLanguage.current
     val listState = rememberLazyListState()
-    val workingItemIndex = chat.messages.lastIndex + if (chat.busy) 1 else 0
-    val focusIndex = chat.messages.indexOfFirst { it.id == focusMessageId }
-    var highlightedMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
-    LaunchedEffect(chat.messages.lastOrNull()?.id, chat.busy, focusMessageId) {
-        if (focusMessageId == null && workingItemIndex >= 0) listState.animateScrollToItem(workingItemIndex)
+    val timelineRows = remember(chat.messages, language, chat.busy) {
+        chatTimelineRows(chat.messages, language, chat.busy)
     }
-    LaunchedEffect(focusMessageId, focusIndex, chat.messages.size) {
-        if (!focusMessageId.isNullOrBlank() && focusIndex >= 0) {
-            highlightedMessageId = focusMessageId
-            listState.scrollToItem(focusIndex)
-            onFocusMessageHandled()
+    var highlightedMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
+    val targetFocusId = focusMessageId ?: localFocusMessageId
+    val targetFocusIndex = if (targetFocusId.isNullOrBlank()) -1 else {
+        timelineRows.indexOfFirst { it is ChatTimelineRow.Message && it.message.id == targetFocusId }
+    }
+    val lastTimelineKey = when (val last = timelineRows.lastOrNull()) {
+        is ChatTimelineRow.Message -> last.message.id
+        is ChatTimelineRow.Date -> "date:${last.key}"
+        ChatTimelineRow.Working -> "working"
+        null -> null
+    }
+    LaunchedEffect(lastTimelineKey, chat.busy) {
+        if (targetFocusId == null && timelineRows.isNotEmpty()) {
+            listState.animateScrollToItem(timelineRows.lastIndex)
         }
+    }
+    LaunchedEffect(targetFocusId, targetFocusIndex, timelineRows.size) {
+        if (!targetFocusId.isNullOrBlank() && targetFocusIndex >= 0) {
+            highlightedMessageId = targetFocusId
+            listState.scrollToItem(targetFocusIndex)
+            if (focusMessageId != null) onFocusMessageHandled() else localFocusMessageId = null
+        }
+    }
+    LaunchedEffect(highlightedMessageId) {
+        val id = highlightedMessageId ?: return@LaunchedEffect
+        delay(2600)
+        if (highlightedMessageId == id) highlightedMessageId = null
     }
 
     val cleanupVoiceNote: () -> Unit = {
@@ -2004,52 +2055,84 @@ private fun ChatScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        val modelSubtitle = chatModelSubtitle(chat, engines).let { if (it == "Agent") tr("Agent") else it }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (compact) TextButton(onClick = onBack) { Text(tr("‹ Bots")) }
+            if (compact) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = tr("Back"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (chat.kind == "group") {
-                Surface(modifier = Modifier.size(34.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                Surface(modifier = Modifier.size(34.dp), shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)) {
                     BoxCenter {
-                        Text(tr("G"), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                        Text(tr("#"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                 }
             } else {
-                BotAvatar(color = chat.color, name = chat.name, size = 36.dp, role = chat.role, shape = chat.mascotShape)
+                BotAvatar(color = chat.color, name = chat.name, size = 34.dp, role = chat.role, shape = chat.mascotShape)
             }
-            Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(start = 9.dp)) {
                 Text(
                     chat.name,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    tr(when {
-                        chat.busy -> "Working"
-                        chat.kind == "group" -> "${chat.memberCount} bots"
-                        else -> "Agent"
-                    }),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                Row(
+                    modifier = Modifier.padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        when {
+                            chat.busy && modelSubtitle.isNotBlank() -> tr("Working") + " · " + modelSubtitle
+                            chat.busy -> tr("Working")
+                            chat.kind == "group" -> tr("${chat.memberCount} bots")
+                            modelSubtitle.isNotBlank() -> modelSubtitle
+                            else -> tr("Agent")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = { inChatSearchOpen = true }, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = tr("Search in chat"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            if (chat.kind == "bot") {
-                Box {
-                    IconButton(onClick = { botMenuOpen = true }) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = tr("Bot menu"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = botMenuOpen,
-                        onDismissRequest = { botMenuOpen = false },
-                    ) {
+            Box {
+                IconButton(onClick = { botMenuOpen = true }, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = tr("Bot menu"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(
+                    expanded = botMenuOpen,
+                    onDismissRequest = { botMenuOpen = false },
+                ) {
+                    if (chat.kind == "bot") {
                         DropdownMenuItem(
                             text = { Text(tr("Tasks")) },
                             onClick = {
@@ -2065,6 +2148,13 @@ private fun ChatScreen(
                             },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text(tr("Search in chat")) },
+                        onClick = {
+                            botMenuOpen = false
+                            inChatSearchOpen = true
+                        },
+                    )
                 }
             }
             if (chat.busy) {
@@ -2074,29 +2164,92 @@ private fun ChatScreen(
                 )
             }
         }
+        if (chat.kind == "bot") {
+            val activeTasks = remember(chat.tasks) { chat.tasks.filterNot { it.archived } }
+            val currentTask = activeTasks.firstOrNull { it.threadId == chat.threadId } ?: activeTasks.firstOrNull()
+            if (currentTask != null) {
+                Surface(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { tasksOpen = true },
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.List,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            currentTask.title.ifBlank { tr("Task") },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            " · " + tr("${activeTasks.size} tasks") +
+                                if (currentTask.unread) " · " + tr("New") else "",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(chat.messages, key = { it.id }) { message ->
-                MessageItem(
-                    message = message,
-                    connection = connection,
-                    busy = chat.busy,
-                    highlighted = message.id == highlightedMessageId,
-                    onSendNow = { done -> onSendNow(chat, message, done) },
-                    onRespond = { card, answer -> onRespond(chat, card, answer) },
-                    onOpenLink = onOpenLink,
-                    onOpenPage = { pageViewer = it },
-                )
-            }
             if (chat.messages.isEmpty() && !chat.busy) {
-                item { Text(tr("Send a task to ${chat.name}."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item(key = "empty-chat") {
+                    Text(tr("Send a task to ${chat.name}."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            if (chat.busy) {
-                item(key = "kodbot-working-indicator") {
-                    WorkingBubble(group = chat.kind == "group")
+            items(
+                timelineRows,
+                key = { row ->
+                    when (row) {
+                        is ChatTimelineRow.Date -> "date:${row.key}"
+                        is ChatTimelineRow.Message -> row.message.id
+                        ChatTimelineRow.Working -> "kodbot-working-indicator"
+                    }
+                },
+            ) { row ->
+                when (row) {
+                    is ChatTimelineRow.Date -> ChatDateSeparator(row.label)
+                    is ChatTimelineRow.Message -> MessageItem(
+                        chat = chat,
+                        message = row.message,
+                        connection = connection,
+                        busy = chat.busy,
+                        highlighted = row.message.id == highlightedMessageId,
+                        onSendNow = { done -> onSendNow(chat, row.message, done) },
+                        onRespond = { card, answer -> onRespond(chat, card, answer) },
+                        onOpenLink = onOpenLink,
+                        onOpenPage = { pageViewer = it },
+                    )
+                    ChatTimelineRow.Working -> WorkingBubble(group = chat.kind == "group")
                 }
             }
         }
@@ -2179,7 +2332,7 @@ private fun ChatScreen(
         attachmentError?.let { message ->
             Text(
                 tr(message),
-                color = Color(0xFFFF8A80),
+                color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
@@ -2187,7 +2340,7 @@ private fun ChatScreen(
         micError?.let { message ->
             Text(
                 tr(message),
-                color = Color(0xFFFF8A80),
+                color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
@@ -2195,7 +2348,7 @@ private fun ChatScreen(
         voiceNoteError?.let { message ->
             Text(
                 tr(message),
-                color = Color(0xFFFF8A80),
+                color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
@@ -2357,6 +2510,16 @@ private fun ChatScreen(
             },
         )
     }
+    if (inChatSearchOpen) {
+        ChatSearchDialog(
+            chat = chat,
+            onClose = { inChatSearchOpen = false },
+            onOpenMessage = { messageId ->
+                inChatSearchOpen = false
+                localFocusMessageId = messageId
+            },
+        )
+    }
     pageViewer?.let { page ->
         PageViewer(connection = connection, page = page, onClose = { pageViewer = null })
     }
@@ -2451,21 +2614,21 @@ private fun WorkingStopButton(enabled: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(50),
-        color = CrewGreen.copy(alpha = if (enabled) 0.16f else 0.08f),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.16f else 0.08f),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WorkingDots(
-                color = if (enabled) CrewGreen else CrewGreen.copy(alpha = 0.4f),
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                 dotSize = 5.dp,
             )
             Spacer(Modifier.width(7.dp))
             Text(tr("Stop"),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (enabled) CrewGreen else CrewGreen.copy(alpha = 0.4f),
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
             )
         }
     }
@@ -2475,7 +2638,7 @@ private fun WorkingStopButton(enabled: Boolean, onClick: () -> Unit) {
 private fun WorkingBadge() {
     Surface(
         shape = RoundedCornerShape(50),
-        color = CrewGreen.copy(alpha = 0.16f),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -2486,7 +2649,7 @@ private fun WorkingBadge() {
             Text(tr("Working"),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = CrewGreen,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -2513,6 +2676,97 @@ private fun WorkingBubble(group: Boolean) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatSearchDialog(
+    chat: ConversationRecord,
+    onClose: () -> Unit,
+    onOpenMessage: (String) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val trimmed = query.trim()
+    val results = remember(chat.messages, trimmed) { searchChatMessages(chat.messages, trimmed) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Search in chat"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Filled.Close, contentDescription = tr("Close"))
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(tr("Search messages…")) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = tr("Clear search"),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                )
+                when {
+                    trimmed.isEmpty() -> Text(
+                        tr("Type to search this chat"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    results.isEmpty() -> Text(
+                        tr("No matching messages"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        items(results, key = { it.messageId }) { match ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenMessage(match.messageId) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text(
+                                        match.senderName ?: if (match.role == "user") tr("You") else chat.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        match.preview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "chat-search-bottom") { Spacer(Modifier.size(20.dp)) }
+                    }
+                }
             }
         }
     }
@@ -2957,9 +3211,10 @@ private fun formatPageSize(bytes: Long): String = when {
 @Composable
 private fun WorkingDots(
     modifier: Modifier = Modifier,
-    color: Color = CrewGreen,
+    color: Color? = null,
     dotSize: Dp = 6.dp,
 ) {
+    val dotColor = color ?: MaterialTheme.colorScheme.primary
     val transition = rememberInfiniteTransition(label = "working")
     Row(
         modifier = modifier,
@@ -2986,7 +3241,25 @@ private fun WorkingDots(
                         scaleX = scale
                         scaleY = scale
                     }
-                    .background(color, CircleShape),
+                    .background(dotColor, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatDateSeparator(label: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
+            Text(
+                label,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -2994,6 +3267,7 @@ private fun WorkingDots(
 
 @Composable
 private fun MessageItem(
+    chat: ConversationRecord,
     message: TranscriptMessage,
     connection: CompanionConnection,
     busy: Boolean,
@@ -3023,12 +3297,39 @@ private fun MessageItem(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start,
+                verticalAlignment = Alignment.Top,
             ) {
+                if (message.role != "user") {
+                    if (chat.kind == "bot") {
+                        ChatAvatar(chat, size = 28.dp)
+                    } else {
+                        Surface(
+                            modifier = Modifier.size(28.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    (message.senderName ?: chat.name).take(1).uppercase(),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(7.dp))
+                }
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (message.role == "user") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                    border = if (highlighted) androidx.compose.foundation.BorderStroke(1.5.dp, CrewGreen) else null,
-                    modifier = Modifier.fillMaxWidth(0.88f),
+                    border = when {
+                        highlighted -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        message.role != "user" -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        else -> null
+                    },
+                    modifier = if (message.role == "user") Modifier.fillMaxWidth(0.88f)
+                    else Modifier.weight(1f, fill = false),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
                         message.senderName?.takeIf(String::isNotBlank)?.let {
@@ -3123,9 +3424,9 @@ private fun ApprovalItem(card: ApprovalCard, onRespond: (ApprovalCard, String) -
             }
             card.risk?.takeIf(String::isNotBlank)?.let { risk ->
                 val tone = when (card.riskLevel) {
-                    "high" -> Color(0xFFFFB4AB)
-                    "low" -> Color(0xFF9BE7B0)
-                    else -> Color(0xFFFFCC80)
+                    "high" -> MaterialTheme.colorScheme.error
+                    "low" -> MaterialTheme.colorScheme.primary
+                    else -> kbWarningAccent()
                 }
                 Text(tr("Why it needs approval: $risk"), color = tone)
             }
@@ -3141,7 +3442,7 @@ private fun ApprovalItem(card: ApprovalCard, onRespond: (ApprovalCard, String) -
             }
             if (!card.routineDraft && card.pending && card.overdueAt != null) {
                 Text(tr("The timer expired, but the bot is still waiting. You can answer now and it will continue."),
-                    color = Color(0xFFFFCC80),
+                    color = kbWarningAccent(),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

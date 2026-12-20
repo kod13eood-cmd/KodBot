@@ -63,12 +63,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Composable
 private fun activityTone(status: String): Color = when (activityGroup(status)) {
-    "attention" -> Color(0xFFFF7A72)
-    "running" -> Color(0xFF6CB8FF)
+    "attention" -> kbErrorAccent()
+    "running" -> kbInfoAccent()
     else -> when (status) {
-        "completed" -> CrewGreen
-        else -> Color(0xFF9EAAA3)
+        "completed" -> MaterialTheme.colorScheme.primary
+        else -> kbNeutralAccent()
     }
 }
 
@@ -196,8 +197,8 @@ fun ActivityScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 6.dp),
                     shape = RoundedCornerShape(13.dp),
-                    color = Color(0xFF2A1715),
-                    border = BorderStroke(1.dp, Color(0xFFFF7A72).copy(alpha = 0.3f)),
+                    color = kbErrorSurface(),
+                    border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -205,7 +206,7 @@ fun ActivityScreen(
                     ) {
                         Text(
                             tr(actionError!!),
-                            color = Color(0xFFFFC1BC),
+                            color = kbErrorOnSurface(),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
@@ -218,9 +219,9 @@ fun ActivityScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                ActivityStat("Needs attention", counts[ActivityFilter.ATTENTION] ?: 0, Color(0xFFFFC14D), Modifier.weight(1f))
-                ActivityStat("Running", counts[ActivityFilter.RUNNING] ?: 0, Color(0xFF6CB8FF), Modifier.weight(1f))
-                ActivityStat("Done", counts[ActivityFilter.DONE] ?: 0, CrewGreen, Modifier.weight(1f))
+                ActivityStat("Needs attention", counts[ActivityFilter.ATTENTION] ?: 0, kbWarningAccent(), Modifier.weight(1f))
+                ActivityStat("Running", counts[ActivityFilter.RUNNING] ?: 0, kbInfoAccent(), Modifier.weight(1f))
+                ActivityStat("Done", counts[ActivityFilter.DONE] ?: 0, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
             }
 
             if (attentionItems.isNotEmpty()) {
@@ -228,16 +229,16 @@ fun ActivityScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 9.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF2A2110),
-                    border = BorderStroke(1.dp, Color(0xFFFFC14D).copy(alpha = 0.28f)),
+                    color = kbWarningSurface(),
+                    border = BorderStroke(1.dp, kbWarningAccent().copy(alpha = 0.28f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(modifier = Modifier.size(30.dp), shape = RoundedCornerShape(10.dp), color = Color(0xFFFFC14D).copy(alpha = 0.14f)) {
+                        Surface(modifier = Modifier.size(30.dp), shape = RoundedCornerShape(10.dp), color = kbWarningAccent().copy(alpha = 0.14f)) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFFFC14D), modifier = Modifier.size(15.dp))
+                                Icon(Icons.Filled.Warning, contentDescription = null, tint = kbWarningAccent(), modifier = Modifier.size(15.dp))
                             }
                         }
                         Column(modifier = Modifier.weight(1f).padding(horizontal = 9.dp)) {
@@ -251,17 +252,17 @@ fun ActivityScreen(
                             Text(
                                 (if (first.error != null) first.error else statusLabel(first.status, language)) + " · " + first.botName,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFF4DCAE),
+                                color = kbWarningOnSurface(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         TextButton(onClick = { detailItem = first }) {
-                            Text(tr("Open"), color = Color(0xFFFFC14D), fontWeight = FontWeight.SemiBold)
+                            Text(tr("Open"), color = kbWarningAccent(), fontWeight = FontWeight.SemiBold)
                         }
                         if (first.isRoutineRun && first.isUnseenFailure) {
                             IconButton(onClick = { markSeen(first) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = tr("Dismiss"), tint = Color(0xFFF4DCAE), modifier = Modifier.size(15.dp))
+                                Icon(Icons.Filled.Close, contentDescription = tr("Dismiss"), tint = kbWarningOnSurface(), modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -283,16 +284,16 @@ fun ActivityScreen(
 
             when {
                 loading && items.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = CrewGreen)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
                 loadError && items.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize().padding(28.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = CrewGreen.copy(alpha = 0.12f)) {
+                    Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Warning, contentDescription = null, tint = CrewGreen)
+                            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Spacer(Modifier.height(13.dp))
@@ -311,9 +312,9 @@ fun ActivityScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = CrewGreen.copy(alpha = 0.12f)) {
+                    Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = CrewGreen)
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Spacer(Modifier.height(13.dp))
@@ -490,7 +491,7 @@ private fun ActivityCard(item: ActivityItem, language: AppLanguage, onClick: () 
                     Text(
                         detail.replace(Regex("\\s+"), " "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (item.error != null) Color(0xFFFF9A94) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                        color = if (item.error != null) kbErrorAccent() else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp),
@@ -578,12 +579,12 @@ private fun ActivityDetailSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
-                    color = Color(0xFF2A1715),
-                    border = BorderStroke(1.dp, Color(0xFFFF7A72).copy(alpha = 0.3f)),
+                    color = kbErrorSurface(),
+                    border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(tr("Error"), style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF7A72), fontWeight = FontWeight.SemiBold)
-                        Text(item.error, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC1BC), modifier = Modifier.padding(top = 3.dp))
+                        Text(tr("Error"), style = MaterialTheme.typography.labelSmall, color = kbErrorAccent(), fontWeight = FontWeight.SemiBold)
+                        Text(item.error, style = MaterialTheme.typography.bodySmall, color = kbErrorOnSurface(), modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }
@@ -616,7 +617,7 @@ private fun ActivityDetailSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            error?.let { Text(tr(it), color = Color(0xFFFF9A94), style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(tr(it), color = kbErrorAccent(), style = MaterialTheme.typography.bodySmall) }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 if (chatTarget != null) {

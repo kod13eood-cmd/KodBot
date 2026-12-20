@@ -139,12 +139,13 @@ private fun nextRunLabel(routine: RoutineRecord, language: AppLanguage): String 
     return "$whenText · ${formatTime(at)}"
 }
 
+@Composable
 private fun runStatusColor(status: String): Color = when (status) {
-    "failed", "missed" -> Color(0xFFFF7A72)
-    "waiting" -> Color(0xFFFFC14D)
-    "completed" -> CrewGreen
-    "running", "queued" -> Color(0xFF6CB8FF)
-    else -> Color(0xFF9EAAA3)
+    "failed", "missed" -> kbErrorAccent()
+    "waiting" -> kbWarningAccent()
+    "completed" -> MaterialTheme.colorScheme.primary
+    "running", "queued" -> kbInfoAccent()
+    else -> kbNeutralAccent()
 }
 
 private fun routineRunOnLabel(runOn: String): String = if (runOn == "cloud") "Cloud VM" else "CREW setup"
@@ -271,7 +272,7 @@ fun PlanScreen(
                 },
                 enabled = botChats.isNotEmpty(),
             ) {
-                Icon(Icons.Filled.Add, contentDescription = tr("New schedule"), tint = CrewGreen)
+                Icon(Icons.Filled.Add, contentDescription = tr("New schedule"), tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -288,8 +289,8 @@ fun PlanScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 8.dp),
                     shape = RoundedCornerShape(13.dp),
-                    color = Color(0xFF2A1715),
-                    border = BorderStroke(1.dp, Color(0xFFFF7A72).copy(alpha = 0.3f)),
+                    color = kbErrorSurface(),
+                    border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -297,7 +298,7 @@ fun PlanScreen(
                     ) {
                         Text(
                             tr(actionError!!),
-                            color = Color(0xFFFFC1BC),
+                            color = kbErrorOnSurface(),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
@@ -307,7 +308,7 @@ fun PlanScreen(
             }
             when {
                 loading && routines.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = CrewGreen)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
                 loadError && routines.isEmpty() -> PlanEmptyState(
                     icon = Icons.Filled.Warning,
@@ -401,9 +402,9 @@ private fun PlanEmptyState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = CrewGreen.copy(alpha = 0.12f)) {
+        Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = CrewGreen)
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         Spacer(Modifier.height(13.dp))
@@ -444,7 +445,7 @@ private fun WeekStrip(routines: List<RoutineRecord>, runs: List<RoutineRunRecord
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(if (isToday) CrewGreen.copy(alpha = 0.14f) else Color.Transparent)
+                        .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
                         .padding(vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -452,19 +453,19 @@ private fun WeekStrip(routines: List<RoutineRecord>, runs: List<RoutineRunRecord
                     Text(
                         weekdayShort(dayOfWeek(day), language),
                         fontSize = 9.sp,
-                        color = if (isToday) CrewGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
                     Text(
                         dayOfMonth(day).toString(),
                         fontSize = 12.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isToday) CrewGreen else MaterialTheme.colorScheme.onSurface,
+                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                     Box(
                         modifier = Modifier
                             .size(4.dp)
                             .clip(CircleShape)
-                            .background(if (hasItems) (if (isToday) CrewGreen else Color(0xFF6CB8FF)) else Color.Transparent),
+                            .background(if (hasItems) (if (isToday) MaterialTheme.colorScheme.primary else kbInfoAccent()) else Color.Transparent),
                     )
                 }
             }
@@ -561,7 +562,7 @@ private fun RoutineCard(
         border = BorderStroke(
             1.dp,
             if (routine.enabled) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-            else Color(0xFFFFC14D).copy(alpha = 0.22f),
+            else kbWarningAccent().copy(alpha = 0.22f),
         ),
     ) {
         Row(
@@ -571,13 +572,13 @@ private fun RoutineCard(
             Surface(
                 modifier = Modifier.size(36.dp),
                 shape = RoundedCornerShape(11.dp),
-                color = if (routine.runOn == "cloud") Color(0xFF6CB8FF).copy(alpha = 0.14f) else CrewGreen.copy(alpha = 0.13f),
+                color = if (routine.runOn == "cloud") kbInfoAccent().copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Filled.DateRange,
                         contentDescription = null,
-                        tint = if (routine.runOn == "cloud") Color(0xFF6CB8FF) else CrewGreen,
+                        tint = if (routine.runOn == "cloud") kbInfoAccent() else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(17.dp),
                     )
                 }
@@ -617,14 +618,14 @@ private fun RoutineCard(
                 )
             }
             if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = CrewGreen)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
             } else {
                 Switch(
                     checked = routine.enabled,
                     onCheckedChange = { onToggle(routine) },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF07130D),
-                        checkedTrackColor = CrewGreen,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
                         uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
@@ -712,8 +713,8 @@ private fun CalendarTab(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         when {
-                                            selected -> CrewGreen.copy(alpha = 0.2f)
-                                            isToday -> CrewGreen.copy(alpha = 0.08f)
+                                            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                            isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                                             else -> MaterialTheme.colorScheme.surface
                                         },
                                     )
@@ -728,16 +729,16 @@ private fun CalendarTab(
                                         fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Normal,
                                         color = when {
                                             !inMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                            selected || isToday -> CrewGreen
+                                            selected || isToday -> MaterialTheme.colorScheme.primary
                                             else -> MaterialTheme.colorScheme.onSurface
                                         },
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(5.dp)) {
                                         if (hasRoutine && inMonth) {
-                                            Box(Modifier.size(4.dp).clip(CircleShape).background(CrewGreen))
+                                            Box(Modifier.size(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                                         }
                                         if (hasRun && inMonth) {
-                                            Box(Modifier.size(4.dp).clip(CircleShape).background(Color(0xFF6CB8FF)))
+                                            Box(Modifier.size(4.dp).clip(CircleShape).background(kbInfoAccent()))
                                         }
                                     }
                                 }
@@ -907,7 +908,7 @@ private fun RunCard(
                     Text(
                         preview.replace(Regex("\\s+"), " "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (run.error != null) Color(0xFFFF9A94) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        color = if (run.error != null) kbErrorAccent() else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp),
@@ -929,7 +930,7 @@ private fun WeekdayChips(selected: Set<Int>, language: AppLanguage, onToggle: (I
                     .weight(1f)
                     .height(31.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (active) CrewGreen.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { onToggle(day) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -937,7 +938,7 @@ private fun WeekdayChips(selected: Set<Int>, language: AppLanguage, onToggle: (I
                     weekdayShort(day, language),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (active) CrewGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1132,7 +1133,7 @@ private fun RoutineEditorSheet(
                 }
                 if (existing) {
                     IconButton(onClick = { confirmDelete = true }, enabled = !busy) {
-                        Icon(Icons.Filled.Delete, contentDescription = tr("Delete"), tint = Color(0xFFFF7A72))
+                        Icon(Icons.Filled.Delete, contentDescription = tr("Delete"), tint = kbErrorAccent())
                     }
                 }
                 IconButton(onClick = onClose, enabled = !busy) {
@@ -1168,8 +1169,8 @@ private fun RoutineEditorSheet(
                     Surface(
                         modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { botId = bot.id },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) CrewGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, if (selected) CrewGreen.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1350,8 +1351,8 @@ private fun RoutineEditorSheet(
                     onCheckedChange = { if (!busy && existing) enabled = it },
                     enabled = existing && !busy,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF07130D),
-                        checkedTrackColor = CrewGreen,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                 )
             }
@@ -1360,13 +1361,13 @@ private fun RoutineEditorSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF2A1715),
-                    border = BorderStroke(1.dp, Color(0xFFFF7A72).copy(alpha = 0.3f)),
+                    color = kbErrorSurface(),
+                    border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
                 ) {
                     Text(
                         tr(it),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        color = Color(0xFFFFC1BC),
+                        color = kbErrorOnSurface(),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1383,7 +1384,7 @@ private fun RoutineEditorSheet(
                     enabled = !busy && bots.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 ) {
-                    if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF07130D))
+                    if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                     else Text(tr(if (existing) "Save changes" else "Create schedule"))
                 }
             }
@@ -1413,7 +1414,7 @@ private fun RoutineEditorSheet(
                             }
                         }
                     },
-                ) { Text(tr("Delete"), color = Color(0xFFFF7A72)) }
+                ) { Text(tr("Delete"), color = kbErrorAccent()) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } },
         )
@@ -1502,12 +1503,12 @@ private fun RunDetailSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
-                    color = Color(0xFF2A1715),
-                    border = BorderStroke(1.dp, Color(0xFFFF7A72).copy(alpha = 0.3f)),
+                    color = kbErrorSurface(),
+                    border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(tr("Error"), style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF7A72), fontWeight = FontWeight.SemiBold)
-                        Text(run.error, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC1BC), modifier = Modifier.padding(top = 3.dp))
+                        Text(tr("Error"), style = MaterialTheme.typography.labelSmall, color = kbErrorAccent(), fontWeight = FontWeight.SemiBold)
+                        Text(run.error, style = MaterialTheme.typography.bodySmall, color = kbErrorOnSurface(), modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }
@@ -1538,7 +1539,7 @@ private fun RunDetailSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            error?.let { Text(tr(it), color = Color(0xFFFF9A94), style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(tr(it), color = kbErrorAccent(), style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 if (run.status in setOf("queued", "running", "waiting")) {
                     OutlinedButton(

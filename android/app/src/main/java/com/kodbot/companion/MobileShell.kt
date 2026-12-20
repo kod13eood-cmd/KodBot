@@ -60,7 +60,7 @@ fun MobileBottomBar(
     onSelect: (MobileTab) -> Unit,
     activityBadge: Int = 0,
 ) {
-    Surface(color = Color(0xFF0F1412)) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
             Box(
                 modifier = Modifier
@@ -69,7 +69,7 @@ fun MobileBottomBar(
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             )
             NavigationBar(
-                containerColor = Color(0xFF0F1412),
+                containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
             ) {
                 MobileTab.entries.forEach { tab ->
@@ -95,9 +95,9 @@ fun MobileBottomBar(
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = CrewGreen,
-                            selectedTextColor = CrewGreen,
-                            indicatorColor = CrewGreen.copy(alpha = 0.14f),
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
@@ -116,15 +116,15 @@ fun MobileFilterChip(
     count: Int? = null,
     modifier: Modifier = Modifier,
 ) {
-    val background = if (selected) CrewGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (selected) CrewGreen else MaterialTheme.colorScheme.onSurfaceVariant
+    val background = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
+    val content = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
         color = background,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (selected) CrewGreen.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
         ),
     ) {
         Row(
@@ -176,13 +176,14 @@ fun MobileSectionHeader(title: String, count: Int? = null, modifier: Modifier = 
 }
 
 @Composable
-fun MobileWorkingDots(color: Color = CrewGreen, dotSize: androidx.compose.ui.unit.Dp = 4.dp) {
+fun MobileWorkingDots(color: Color? = null, dotSize: androidx.compose.ui.unit.Dp = 4.dp) {
+    val dotColor = color ?: MaterialTheme.colorScheme.primary
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(3) { index ->
             Box(
                 modifier = Modifier
                     .size(dotSize)
-                    .background(color.copy(alpha = 0.45f + index * 0.2f), RoundedCornerShape(50)),
+                    .background(dotColor.copy(alpha = 0.45f + index * 0.2f), RoundedCornerShape(50)),
             )
         }
     }
@@ -203,10 +204,10 @@ fun MobilePlaceholderScreen(tab: MobileTab) {    val (title, body) = when (tab) 
             Surface(
                 modifier = Modifier.size(56.dp),
                 shape = RoundedCornerShape(18.dp),
-                color = CrewGreen.copy(alpha = 0.14f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(tabIcon(tab), contentDescription = null, tint = CrewGreen)
+                    Icon(tabIcon(tab), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Spacer(Modifier.height(14.dp))

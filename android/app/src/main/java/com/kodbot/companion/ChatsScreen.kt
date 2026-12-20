@@ -144,7 +144,7 @@ fun ChatsScreen(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(CrewGreen),
+                                    .background(MaterialTheme.colorScheme.primary),
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
@@ -177,8 +177,8 @@ fun ChatsScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(16.dp),
-                        color = CrewGreen.copy(alpha = 0.11f),
-                        border = BorderStroke(1.dp, CrewGreen.copy(alpha = 0.25f)),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.11f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -189,7 +189,7 @@ fun ChatsScreen(
                                     tr("KodBot ${update.versionName} is available"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = CrewGreen,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                                 if (update.notes.isNotBlank()) {
                                     Text(
@@ -215,8 +215,8 @@ fun ChatsScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF2A2110),
-                        border = BorderStroke(1.dp, Color(0xFFFFC14D).copy(alpha = 0.3f)),
+                        color = kbWarningSurface(),
+                        border = BorderStroke(1.dp, kbWarningAccent().copy(alpha = 0.3f)),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
@@ -231,11 +231,11 @@ fun ChatsScreen(
                                 Text(
                                     tr("Waiting on you"),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = kbWarningOnSurface(),
                                 )
                             }
                             TextButton(onClick = { onSelectChat(first) }) {
-                                Text(tr("Open"), color = Color(0xFFFFC14D), fontWeight = FontWeight.SemiBold)
+                                Text(tr("Open"), color = kbWarningAccent(), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -315,8 +315,8 @@ fun ChatsScreen(
             FloatingActionButton(
                 onClick = onCreateBot,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                containerColor = CrewGreen,
-                contentColor = Color(0xFF07130D),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Icon(Icons.Filled.Add, contentDescription = tr("New bot"))
@@ -418,10 +418,10 @@ internal fun ChatAvatar(chat: ConversationRecord, size: androidx.compose.ui.unit
         Surface(
             modifier = Modifier.size(size),
             shape = RoundedCornerShape(14.dp),
-            color = CrewGreen.copy(alpha = 0.15f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("#", color = CrewGreen, fontWeight = FontWeight.Bold)
+                Text("#", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         }
     } else {
@@ -443,7 +443,7 @@ private fun ChatListRow(
         color = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (chat.busy) CrewGreen.copy(alpha = 0.22f)
+            if (chat.busy) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
         ),
     ) {
@@ -466,7 +466,7 @@ private fun ChatListRow(
                         Text(
                             tr("  leader"),
                             style = MaterialTheme.typography.labelSmall,
-                            color = CrewGreen,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -489,7 +489,7 @@ private fun ChatListRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (chat.busy && chat.kind == "bot" && preview.isBlank()) CrewGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (chat.busy && chat.kind == "bot" && preview.isBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -499,24 +499,24 @@ private fun ChatListRow(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (chat.busy) {
-                    Surface(shape = RoundedCornerShape(50), color = CrewGreen.copy(alpha = 0.14f)) {
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
                         Text(
                             tr("Working"),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = CrewGreen,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
                 if (badgeCount > 0) {
-                    Surface(shape = RoundedCornerShape(50), color = if (chat.busy) CrewGreen else MaterialTheme.colorScheme.surfaceVariant) {
+                    Surface(shape = RoundedCornerShape(50), color = if (chat.busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant) {
                         Text(
                             badgeCount.toString(),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (chat.busy) Color(0xFF07130D) else MaterialTheme.colorScheme.onSurface,
+                            color = if (chat.busy) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
