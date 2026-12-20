@@ -2,6 +2,13 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-20 — 0.1.71
+
+- **Android 0.1.32 (versionCode 33):** the bot 3-dot menu now has the desktop bot actions alongside the existing **Tasks**, **Pages** and **Search in chat**: **Pin / Unpin**, **Make / Remove Chief of Staff** (disabled when the engine cannot coordinate), **Create team / Leave team**, **Mark as Unread**, **Edit Profile** (name, title, description, role, color, shape), **Duplicate**, **Copy conversation ID**, **Archive**, and **Delete** with a confirmation dialog.
+- The companion and gateway allowlists gain narrow phone-safe routes: `PATCH /api/bots/:id/profile` for presentation/menu fields only, `POST /api/bots/:id/duplicate`, and `DELETE /api/bots/:id` for the confirmed phone delete. The general bot PATCH (execution policy, workspace, computer, integrations) stays closed.
+- **Developer mode** in Android Settings → Preferences (persisted on the phone, searchable in Settings) reveals technical chat details: the current task's input/output/total tokens, turns, cost, Auto route and working folder; the live reasoning/thinking stream while a turn runs; and raw shell/tool commands as monospace chips with running/ok/failed status. The default calm view hides raw tool calls while keeping handoffs and errors visible, matching desktop.
+- All new Android copy is localized in English and Bulgarian.
+
 ## 2026-12-20 — 0.1.70
 
 - **Android 0.1.31 (versionCode 32)** replaces the long scrolling native screen with four tabs: **Chats**, **Plan**, **Activity**, and **Settings** in the dark KodBot identity with a mint accent.
