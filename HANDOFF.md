@@ -410,6 +410,40 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.72 (2026-12-20)
+
+- Desktop/harness 0.1.72; Android stays **0.1.32 / versionCode 33** (no native
+  changes). Emergency stop: a second Stop press within 5 s force-kills the
+  running turn's process tree (SIGKILL / taskkill /T /F), settles it as
+  cancelled immediately, and drops queued sends/delegations behind it; the
+  first press stays a cooperative cancel with a 5 s ACP grace. Driving the
+  force path: Claude/Codex/Antigravity/ACP drivers gained `forceStopTurn`;
+  Grok aborts its request, Box uses its remote interrupt.
+- `/api/bots/:id/interrupt` now sweeps every active task thread, busy room and
+  the active routine run across all live engines (switching tasks while busy
+  can no longer make Stop miss the running turn), and a second press within
+  5 s escalates to the force stop. Delete-bot uses the same sweep.
+- Runaway turns: the stall watchdog keeps its 20 min of silence and gains a
+  hard 30 min active-work ceiling (`OC_TURN_MAX_MS`, approval waits excluded).
+  ACP `tool_call_update` now enriches tool titles from `rawInput`
+  (command/path/url/query/code) via a new `item.updated` event, so OpenCode
+  tool chips show real commands and the repeat detector counts them.
+- Gateway host check compares hostnames port-insensitively on both sides, so
+  the public hostname without `:8780` (proxy/generated links) no longer
+  returns `403 forbidden host`. Live owner config aligned the same day:
+  harness `publicUrl` set to `http://paperclipi7.tail89d239.ts.net:8780` and
+  gateway `OC_GATEWAY_ALLOWED_HOSTS=paperclipi7` added (the short name the
+  harness already trusts), fixing "Open in new window" on bot pages.
+- Release assets built by workflow run 50627081672 (v0.1.72): Linux
+  AppImage/deb, Windows NSIS, Android 0.1.32 APK (unchanged native build).
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for all bots to idle and taking hot snapshot
+  `hot-20261220-150908` (service still exits 2 on the known prune-glob bug
+  after writing the archive); `/api/about` reports 0.1.72 with 26 bots idle,
+  and the gateway accepts both `paperclipi7:8780` and the bare FQDN while
+  still rejecting unknown hosts.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.72>
+
 ### Release 0.1.71 (2026-12-20)
 
 - Desktop 0.1.71; Android **0.1.32 / versionCode 33** with the desktop-style
