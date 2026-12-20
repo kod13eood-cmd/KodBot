@@ -534,6 +534,10 @@ class CompanionApi(private val connection: CompanionConnection) {
         parseRoutinesResponse(JSONObject(request("GET", "/api/routines")))
     }
 
+    suspend fun jobs(): List<DelegationJobRecord> = withContext(Dispatchers.IO) {
+        parseDelegationJobs(JSONObject(request("GET", "/api/jobs")))
+    }
+
     suspend fun createRoutine(draft: RoutineDraft): RoutineRecord = withContext(Dispatchers.IO) {
         val response = JSONObject(request("POST", "/api/routines", draft.toJson()))
         parseRoutine(response.optJSONObject("routine"))

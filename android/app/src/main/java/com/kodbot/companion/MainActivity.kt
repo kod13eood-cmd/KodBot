@@ -133,6 +133,10 @@ class MainActivity : ComponentActivity() {
     private var activeTab by mutableStateOf(MobileTab.CHATS)
     private var focusMessageId by mutableStateOf<String?>(null)
     private var planRevision by mutableStateOf(0)
+    private var activityRevision by mutableStateOf(0)
+    private var activityAttention by mutableStateOf(0)
+    private var attentionRefreshJob: Job? = null
+    private var attentionCheckedFor: String? = null
     private var desktopMode by mutableStateOf(false)
     private var desktopTarget by mutableStateOf<DesktopMode.DesktopTarget?>(null)
     private var desktopSuggestionDismissed by mutableStateOf(false)
@@ -203,6 +207,8 @@ class MainActivity : ComponentActivity() {
                     activeTab = activeTab,
                     focusMessageId = focusMessageId,
                     planRefreshTick = planRevision,
+                    activityRefreshTick = activityRevision,
+                    activityAttention = activityAttention,
                     desktopMode = desktopMode,
                     desktopTarget = desktopTarget,
                     desktopSuggestionDismissed = desktopSuggestionDismissed,
@@ -229,6 +235,8 @@ class MainActivity : ComponentActivity() {
                     onBackToFleet = { activeChatKey = null },
                     onSelectTab = ::selectTab,
                     onOpenSearchHit = ::openSearchHit,
+                    onOpenActivityChat = ::openActivityChat,
+                    onActivityAttention = { activityAttention = it },
                     onFocusMessageHandled = { focusMessageId = null },
                     onDesktopModeChange = ::changeDesktopMode,
                     onDismissDesktopSuggestion = ::dismissDesktopSuggestion,
@@ -421,6 +429,10 @@ class MainActivity : ComponentActivity() {
                 refreshQueued = false
                 try {
                     chats = CompanionApi(saved).fleet()
+                    if (attentionCheckedFor != saved.baseUrl) {
+                        attentionCheckedFor = saved.baseUrl
+                        refreshActivityAttention()
+                    }
                     pendingThreadId?.let { threadId ->
                         chats.firstOrNull { it.threadId == threadId }?.let {
                             activeChatKey = it.key
@@ -769,6 +781,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshActivityAttention() {
+        val saved = connection ?: return
+        if (attentionRefreshJob?.isActive == true) return
+        attentionRefreshJob = lifecycleScope.launch {
+            delay(250)
+            try {
+                val api = CompanionApi(saved)
+                val runs = api.routines().runs
+                val jobs = api.jobs()
+                if (connection?.baseUrl == saved.baseUrl) {
+                    val items = buildActivityItems(jobs, runs, chats)
+                    activityAttention = activityCounts(items)[ActivityFilter.ATTENTION] ?: 0
+                }
+            } catch (_: Exception) {
+                // Background badge refresh is best-effort; Activity reloads on open.
+            }
+        }
+    }
+
+    private fun openActivityChat(botId: String?, groupId: String?, threadId: String?) {
+        val saved = connection ?: return
+        lifecycleScope.launch {
+            loading = true
+            actionError = null
+            try {
+                val api = CompanionApi(saved)
+                if (groupId != null) {
+                    chats = api.fleet()
+                    val chat = chats.firstOrNull { it.kind == "group" && it.id == groupId }
+                    if (chat != null) selectChat(chat) else {
+                        activeChatKey = "group:$groupId"
+                        activeTab = MobileTab.CHATS
+                        focusMessageId = null
+                    }
+                } else if (botId != null) {
+                    if (threadId != null) api.switchTask(botId, threadId)
+                    chats = api.fleet()
+                    val chat = chats.firstOrNull { it.kind == "bot" && it.id == botId }
+                    if (chat != null) selectChat(chat) else {
+                        activeChatKey = "bot:$botId"
+                        activeTab = MobileTab.CHATS
+                        focusMessageId = null
+                    }
+                }
+            } catch (error: Exception) {
+                actionError = error.message ?: "Couldn't open that conversation."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
     private fun sendNow(chat: ConversationRecord, message: TranscriptMessage, done: (Boolean) -> Unit) {
         if (chat.kind != "bot" || message.role != "user" || !message.queued) {
             done(false)
@@ -932,7 +996,11 @@ class MainActivity : ComponentActivity() {
         when (frame.optString("kind")) {
             "hello" -> if (!frame.optBoolean("resumed")) refreshFleet()
             "message", "message.patch", "bot", "bot.deleted", "group", "group.deleted", "notify" -> refreshFleet()
-            "routine", "routine.run", "routine.deleted" -> planRevision += 1
+            "routine", "routine.run", "routine.deleted", "job" -> {
+                planRevision += 1
+                activityRevision += 1
+                refreshActivityAttention()
+            }
             "unauthorized" -> {
                 val wasSession = connection?.kind == "session"
                 CompanionStreamService.stop(this)
@@ -969,6 +1037,8 @@ private fun KodBotScreen(
     activeTab: MobileTab,
     focusMessageId: String?,
     planRefreshTick: Int,
+    activityRefreshTick: Int,
+    activityAttention: Int,
     desktopMode: Boolean,
     desktopTarget: DesktopMode.DesktopTarget?,
     desktopSuggestionDismissed: Boolean,
@@ -994,6 +1064,8 @@ private fun KodBotScreen(
     onBackToFleet: () -> Unit,
     onSelectTab: (MobileTab) -> Unit,
     onOpenSearchHit: (SearchHitRecord) -> Unit,
+    onOpenActivityChat: (String?, String?, String?) -> Unit,
+    onActivityAttention: (Int) -> Unit,
     onFocusMessageHandled: () -> Unit,
     onDesktopModeChange: (Boolean) -> Unit,
     onDismissDesktopSuggestion: () -> Unit,
@@ -1137,11 +1209,18 @@ private fun KodBotScreen(
                             chats = chats,
                             refreshTick = planRefreshTick,
                         )
-                        MobileTab.ACTIVITY -> MobilePlaceholderScreen(MobileTab.ACTIVITY)
+                        MobileTab.ACTIVITY -> ActivityScreen(
+                            connection = activeConnection,
+                            chats = chats,
+                            refreshTick = activityRefreshTick,
+                            onAttentionCount = onActivityAttention,
+                            onOpenChat = onOpenActivityChat,
+                        )
                         MobileTab.SETTINGS -> settingsContent()
                     }
                 }
 
+                val attentionBadge = activityAttention + chatsNeedingAttention(chats).size
                 if (searchOpen) {
                     SearchScreen(
                         connection = activeConnection,
@@ -1183,7 +1262,7 @@ private fun KodBotScreen(
                                         if (activeChat != null) chatContent(activeChat, false) else TabletEmptyState()
                                     }
                                 }
-                                MobileBottomBar(active = activeTab, onSelect = onSelectTab)
+                                MobileBottomBar(active = activeTab, onSelect = onSelectTab, activityBadge = attentionBadge)
                             }
                         } else if (activeTab == MobileTab.CHATS && activeChat != null) {
                             chatContent(activeChat, true)
@@ -1192,7 +1271,7 @@ private fun KodBotScreen(
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     tabContent()
                                 }
-                                MobileBottomBar(active = activeTab, onSelect = onSelectTab)
+                                MobileBottomBar(active = activeTab, onSelect = onSelectTab, activityBadge = attentionBadge)
                             }
                         }
                     }
