@@ -4192,6 +4192,139 @@ const server = createServer(async (req, res) => {
       broadcast({ kind: "bot", bot: visible });
       return json(res, 200, { bot: visible });
     }
+    // Narrow bot-menu/profile write for the companion. The general bot PATCH
+    // also carries execution policy, workspace, computer and integrations, so
+    // the phone gets only the presentation and menu fields it needs.
+    m = path.match(/^\/api\/bots\/([\w-]+)\/profile$/);
+    if (m && method === "PATCH") {
+      const existing = store.bot(m[1]);
+      if (!existing) return json(res, 404, { error: "no such bot" });
+      const body = await readBody(req);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return json(res, 400, { error: "profile body must be an object" });
+      }
+      const allowedKeys = new Set([
+        "name",
+        "title",
+        "description",
+        "color",
+        "role",
+        "mascotShape",
+        "pinned",
+        "chiefOfStaff",
+        "unread",
+        "hidden",
+      ]);
+      const keys = Object.keys(body);
+      if (!keys.length) return json(res, 400, { error: "nothing to update" });
+      const unknown = keys.find((key) => !allowedKeys.has(key));
+      if (unknown) return json(res, 400, { error: `unknown profile field "${unknown}"` });
+      const patch: Partial<BotRecord> = {};
+      if (body.name !== undefined) {
+        if (typeof body.name !== "string") return json(res, 400, { error: "name must be a string" });
+        const name = body.name.trim();
+        if (!name) return json(res, 400, { error: "name must not be empty" });
+        if (name.length > 100) return json(res, 400, { error: "name must be at most 100 characters" });
+        patch.name = name;
+      }
+      if (body.title !== undefined) {
+        if (typeof body.title !== "string") return json(res, 400, { error: "title must be a string" });
+        if (body.title.length > 200) return json(res, 400, { error: "title must be at most 200 characters" });
+        patch.title = body.title;
+      }
+      if (body.description !== undefined) {
+        if (typeof body.description !== "string") return json(res, 400, { error: "description must be a string" });
+        if (body.description.length > 4000) {
+          return json(res, 400, { error: "description must be at most 4000 characters" });
+        }
+        patch.description = body.description;
+      }
+      if (body.color !== undefined) {
+        const colors = ["green", "blue", "red", "orange", "purple", "cyan", "pink", "yellow", "teal", "coral"];
+        if (typeof body.color !== "string" || !colors.includes(body.color)) {
+          return json(res, 400, { error: "color is not recognized" });
+        }
+        patch.color = body.color;
+      }
+      if (body.role !== undefined) {
+        if (body.role === null) patch.role = undefined;
+        else if (typeof body.role !== "string" || body.role.trim().length > 32) {
+          return json(res, 400, { error: "role must be a string of at most 32 characters" });
+        } else {
+          patch.role = body.role.trim() || undefined;
+        }
+      }
+      if (body.mascotShape !== undefined) {
+        if (body.mascotShape === null) patch.mascotShape = null;
+        else if (typeof body.mascotShape !== "string" || !/^[a-z0-9-]{1,32}$/.test(body.mascotShape)) {
+          return json(res, 400, { error: "mascotShape must be a short shape name or null" });
+        } else {
+          patch.mascotShape = body.mascotShape;
+        }
+      }
+      for (const key of ["pinned", "chiefOfStaff", "unread", "hidden"] as const) {
+        if (body[key] !== undefined && typeof body[key] !== "boolean") {
+          return json(res, 400, { error: `${key} must be true or false` });
+        }
+      }
+      if (body.pinned !== undefined) patch.pinned = body.pinned;
+      if (body.unread !== undefined) patch.unread = body.unread;
+      if (body.hidden !== undefined) patch.hidden = body.hidden;
+      if (body.chiefOfStaff === true && body.hidden === true) {
+        return json(res, 400, { error: "Choose another Chief of Staff first" });
+      }
+      if (body.hidden === true && existing.chiefOfStaff && body.chiefOfStaff !== false) {
+        return json(res, 400, { error: "Choose another Chief of Staff first" });
+      }
+      if (body.hidden === true && !existing.hidden && store.bots.filter((bot) => !bot.hidden).length <= 1) {
+        return json(res, 409, { error: "Keep at least one active bot" });
+      }
+      if (body.chiefOfStaff === true && !existing.chiefOfStaff) {
+        const instance = registry.get(existing.modelSelection.instanceId);
+        if (instance?.adapter.capabilities.agentsMcp !== true) {
+          return json(res, 409, { error: "Choose a Claude or ACP engine first" });
+        }
+      }
+      if (Object.keys(patch).length) store.patchBot(existing.id, patch);
+      if (body.unread === false) store.markTaskUnread(existing.id, existing.threadId, false);
+      if (body.chiefOfStaff === true) {
+        if (store.setChiefOfStaff(existing.id) === null) return json(res, 404, { error: "no such bot" });
+      } else if (body.chiefOfStaff === false && store.bot(existing.id)?.chiefOfStaff) {
+        store.setChiefOfStaff(null);
+      }
+      const updated = store.bot(existing.id);
+      if (!updated) return json(res, 404, { error: "no such bot" });
+      return json(res, 200, { bot: wireBot(updated) });
+    }
+
+    m = path.match(/^\/api\/bots\/([\w-]+)\/duplicate$/);
+    if (m && method === "POST") {
+      const source = store.bot(m[1]);
+      if (!source) return json(res, 404, { error: "no such bot" });
+      const copy = store.createBot({
+        name: `${source.name.trim()} copy`.slice(0, 100),
+        title: source.title ?? "",
+        description: source.description ?? "",
+        color: source.color,
+        ...(source.mascotShape ? { mascotShape: source.mascotShape } : {}),
+        ...(source.role ? { role: source.role } : {}),
+        modelSelection: source.modelSelection,
+      });
+      const copyPatch: Partial<BotRecord> = { notifications: source.notifications };
+      if (source.autoModel) copyPatch.autoModel = true;
+      if (source.autoModelPool?.length) copyPatch.autoModelPool = source.autoModelPool;
+      if (source.computer) copyPatch.computer = source.computer;
+      const patched = store.patchBot(copy.id, copyPatch);
+      if (!patched) return json(res, 404, { error: "no such bot" });
+      return json(res, 201, {
+        bot: {
+          ...wireBot(patched),
+          messages: store.messagesFor(patched.threadId),
+          activeLeafId: store.activeLeaf(patched.threadId),
+        },
+      });
+    }
+
     m = path.match(/^\/api\/bots\/([\w-]+)$/);
     if (m && method === "PATCH") {
       const body = await readBody(req);

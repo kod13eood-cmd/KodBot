@@ -57,7 +57,8 @@ Status keys:
 - **Tasks and branches.** Each bot keeps separate tasks; edits and rewinds
   branch the transcript instead of destroying history. On desktop, right-click
   a task for **Rename / Archive / Delete**. Android's bot menu lists **Tasks**
-  with the same actions, new-task and archived-task restore, next to **Pages**.
+  with the same actions, new-task and archived-task restore, next to **Pages**
+  and the desktop-equivalent bot actions (see Native Android shell).
 - **Remote mode.** Point the desktop app at a KodBot server that stays on 24/7.
 - **Voice.** Local click-to-talk dictation (faster-whisper) and Piper text to
   speech on the harness, with no audio leaving the machine. The web composer,
@@ -150,7 +151,7 @@ Status keys:
 - **Plan** lists upcoming schedules by day with a week strip and month calendar, keeps run history, and edits routines in a bottom sheet (once, daily, interval, weekdays, time window, duration, CREW or Cloud VM, run now, pause, delete). Phone-safe companion and gateway routes cover routines, routine runs, jobs, usage caps and about; webhooks, API keys and host settings stay on the computer.
 - **Activity** merges routine runs, webhook runs, delegations and live busy turns into one filterable timeline (attention/running/done) with a detail sheet for output/error, open chat, cancel run and run again. The bottom nav carries an attention badge.
 - **Settings** is a searchable grouped home with Connection, Preferences, Notifications, Models & engines, Teams, Knowledge, Voice, Usage & limits, Updates and About subpages. Theme preference is persisted as System, Dark or Light; usage shows this month and today for a selected bot with read-only caps.
-- **Chat** has a model/status header, task chip, message avatars, day separators and in-chat message search. New copy is localized in English and Bulgarian.
+- **Chat** has a model/status header, task chip, message avatars, day separators and in-chat message search. The bot 3-dot menu keeps **Tasks**, **Pages** and **Search in chat** and adds the desktop bot menu: **Pin / Unpin**, **Make / Remove Chief of Staff** (disabled without a coordinating engine), **Create team / Leave team**, **Mark as Unread**, **Edit Profile** (name, title, description, role, color, shape), **Duplicate**, **Copy conversation ID**, **Archive** and **Delete** with a confirmation dialog. Phone-safe profile/duplicate server routes keep execution policy and workspace fields off the companion, while delete is guarded by the phone confirmation. New copy is localized in English and Bulgarian.
 
 ### Bulgarian on Android — Live
 

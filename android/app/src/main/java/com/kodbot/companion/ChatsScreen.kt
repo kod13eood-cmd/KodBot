@@ -96,10 +96,14 @@ fun ChatsScreen(
                     ChatFilter.ALL -> ""
                 }
                 if (filtered.isNotEmpty()) add(ChatsRow.Header("filter:${filter.name}", title, filtered.size))
-                filtered.sortedWith(compareByDescending<ConversationRecord> { it.unreadBadge }.thenByDescending { it.busy })
-                    .forEach { add(ChatsRow.Chat(it)) }
+                filtered.sortedWith(
+                    compareByDescending<ConversationRecord> { it.unreadBadge }
+                        .thenByDescending { it.pinned }
+                        .thenByDescending { it.busy },
+                ).forEach { add(ChatsRow.Chat(it)) }
             } else {
-                val working = filtered.filter { it.busy }.sortedBy { it.name.lowercase() }
+                val working = filtered.filter { it.busy }
+                    .sortedWith(compareByDescending<ConversationRecord> { it.pinned }.thenBy { it.name.lowercase() })
                 val rest = filtered.filterNot { it.busy }
                 if (working.isNotEmpty()) {
                     add(ChatsRow.Header("working", "Working now", working.size))
@@ -114,9 +118,11 @@ fun ChatsScreen(
                 val namedTeams = bots.filter { !it.teamName.isNullOrBlank() }.groupBy { it.teamName.orEmpty() }.toSortedMap()
                 namedTeams.forEach { (name, members) ->
                     add(ChatsRow.Header("team:$name", name, members.size))
-                    members.sortedBy { it.name.lowercase() }.forEach { add(ChatsRow.Chat(it)) }
+                    members.sortedWith(compareByDescending<ConversationRecord> { it.pinned }.thenBy { it.name.lowercase() })
+                        .forEach { add(ChatsRow.Chat(it)) }
                 }
-                val ungrouped = bots.filter { it.teamName.isNullOrBlank() }.sortedBy { it.name.lowercase() }
+                val ungrouped = bots.filter { it.teamName.isNullOrBlank() }
+                    .sortedWith(compareByDescending<ConversationRecord> { it.pinned }.thenBy { it.name.lowercase() })
                 if (ungrouped.isNotEmpty()) {
                     val title = if (namedTeams.isNotEmpty() || rooms.isNotEmpty()) "Other bots" else "Bots"
                     add(ChatsRow.Header("ungrouped", title, ungrouped.size))
@@ -454,6 +460,9 @@ private fun ChatListRow(
             ChatAvatar(chat, size = 42.dp)
             Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.pinned) {
+                        Text("📌 ", style = MaterialTheme.typography.labelSmall)
+                    }
                     Text(
                         chat.name,
                         fontWeight = FontWeight.SemiBold,
@@ -462,6 +471,14 @@ private fun ChatListRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (chat.chiefOfStaff) {
+                        Text(
+                            "  " + tr("Chief of Staff"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
                     if (chat.teamIsLeader) {
                         Text(
                             tr("  leader"),

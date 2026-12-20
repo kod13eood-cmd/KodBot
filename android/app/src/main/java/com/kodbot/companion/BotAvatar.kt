@@ -181,7 +181,7 @@ private fun normalizeShape(shape: String?, role: String?, color: String): String
     return automatic[(hash % automatic.size).toInt()]
 }
 
-private fun crewColor(color: String): Color = when (color) {
+internal fun crewColor(color: String): Color = when (color) {
     "blue" -> Color(0xFF377FE6)
     "red" -> Color(0xFFD94B52)
     "orange" -> Color(0xFFE78531)

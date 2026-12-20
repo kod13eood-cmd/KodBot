@@ -49,6 +49,9 @@ describe("what the app may do", () => {
     ["POST", "/api/bots/bot_123/messages"],
     ["PATCH", "/api/bots/bot_123/model"],
     ["PATCH", "/api/bots/bot_123/auto-model"],
+    ["PATCH", "/api/bots/bot_123/profile"],
+    ["POST", "/api/bots/bot_123/duplicate"],
+    ["DELETE", "/api/bots/bot_123"],
     ["POST", "/api/bots/bot_123/interrupt"],
     ["POST", "/api/bots/bot_123/read"],
     ["POST", "/api/bots/bot_123/always-allow"],
@@ -98,7 +101,6 @@ describe("what it may not", () => {
     for (const [method, path] of [
       ["PUT", "/api/config"],
       ["PATCH", "/api/config"],
-      ["DELETE", "/api/bots/bot_123"],
       ["GET", "/api/devices"],
       ["GET", "/api/companion"],
       ["POST", "/api/local-computer/start"],
@@ -135,12 +137,13 @@ describe("what it may not", () => {
     expect(allowed("POST", "/api/bots/bot_123/computer/screenshot")).toBe(false);
   });
 
-  // The method is part of the allowance, not decoration: reading the fleet
-  // is allowed, but deleting a bot is a desktop-only action.
+  // The method is part of the allowance, not decoration: the narrow bot-menu
+  // routes are allowed, while the general bot PATCH stays closed.
   it("allows a path only for the methods it was allowed for", () => {
     expect(allowed("GET", "/api/bots")).toBe(true);
-    expect(allowed("DELETE", "/api/bots/bot_123")).toBe(false);
-    expect(ask("DELETE", "/api/bots/bot_123")?.error).toMatch(/on your computer/);
+    expect(allowed("DELETE", "/api/bots/bot_123")).toBe(true);
+    expect(allowed("PATCH", "/api/bots/bot_123/profile")).toBe(true);
+    expect(allowed("POST", "/api/bots/bot_123/duplicate")).toBe(true);
     expect(allowed("PATCH", "/api/bots/bot_123/model")).toBe(true);
     expect(allowed("PATCH", "/api/bots/bot_123/auto-model")).toBe(true);
     expect(allowed("POST", "/api/threads/th_1/messages")).toBe(false);

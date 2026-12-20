@@ -61,9 +61,13 @@ approval flow. The phone does not receive a general shell endpoint.
   on the bot's tasks, and opening a chat clears them.
 - `products` blocks in replies render as tappable merchant cards. **Buy now**
   opens the merchant page; the phone never claims a checkout happened.
-- Bot deletion is desktop-only. The phone intentionally has no delete action
-  for a bot: deleting one removes every transcript and its workspace, which is
-  too destructive for a single tap on a pocket device.
+- **Bot menu:** the 3-dot menu in every bot chat keeps **Tasks**, **Pages** and
+  **Search in chat**, and adds the desktop bot actions: **Pin / Unpin**,
+  **Make / Remove Chief of Staff**, **Create team / Leave team**, **Mark as
+  Unread**, **Edit Profile** (name, title, description, role, color, shape),
+  **Duplicate**, **Copy conversation ID**, **Archive**, and **Delete**. Delete
+  always asks for confirmation, and the companion exposes only narrow
+  profile/duplicate routes plus the confirmed delete route.
 - Store the paired device token encrypted with an Android Keystore AES key.
 
 Pairing, chat, and notifications use the existing default-deny companion API

@@ -79,6 +79,13 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "PATCH", path: /^\/api\/bots\/[\w-]+\/model$/ },
   // Auto routing is its own narrow write: a model pool, not a policy.
   { method: "PATCH", path: /^\/api\/bots\/[\w-]+\/auto-model$/ },
+  // Narrow bot-menu/profile writes for the native chat menu. The general bot
+  // PATCH still carries execution policy, workspace, computer and integration
+  // settings, so it stays closed to a paired phone.
+  { method: "PATCH", path: /^\/api\/bots\/[\w-]+\/profile$/ },
+  { method: "POST", path: /^\/api\/bots\/[\w-]+\/duplicate$/ },
+  // Deleting a bot is available from the phone's confirmed bot menu.
+  { method: "DELETE", path: /^\/api\/bots\/[\w-]+$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/interrupt$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/read$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/always-allow$/ },
@@ -146,11 +153,11 @@ const EXPLAINED: ReadonlyArray<{ path: RegExp; error: string }> = [
   { path: /^\/api\/config$/, error: "API keys can only be changed on your computer" },
   { path: /^\/api\/local-computer(\/|$)/, error: "the Local VM is set up on your computer" },
   {
-    // Deleting a bot also deletes every task transcript and its workspace.
-    // That is too destructive to expose to a pocket device that can be
-    // unlocked by accident; the desktop keeps the explicit control.
+    // The native bot menu uses the narrow profile/duplicate routes and the
+    // confirmed delete route; the general bot PATCH still changes execution
+    // policy, workspace, computer and integration settings.
     path: /^\/api\/bots\/[\w-]+$/,
-    error: "bots can only be deleted on your computer",
+    error: "bot execution policy and workspace settings stay on your computer",
   },
   {
     // Creating one exposes an endpoint to the internet, and rotating a

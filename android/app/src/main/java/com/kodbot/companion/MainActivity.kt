@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.widget.Toast
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -71,6 +72,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -103,10 +105,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -287,6 +291,13 @@ class MainActivity : ComponentActivity() {
                     onJoinTeam = ::joinTeam,
                     onLeaveTeam = ::leaveTeam,
                     onTransferTeam = ::transferTeam,
+                    onSetBotPinned = ::setBotPinned,
+                    onSetBotChief = ::setBotChief,
+                    onMarkBotUnread = ::markBotUnread,
+                    onUpdateBotProfile = ::updateBotProfile,
+                    onDuplicateBot = ::duplicateBot,
+                    onArchiveBot = ::archiveBot,
+                    onDeleteBot = ::deleteBot,
                     onDisconnect = ::disconnect,
                 )
             }
@@ -316,6 +327,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch { checkForUpdates(manual = false) }
+        if (connection != null) refreshEngines()
     }
 
     override fun onStart() {
@@ -403,6 +415,7 @@ class MainActivity : ComponentActivity() {
                 activeChatKey = null
                 CompanionStreamService.start(this@MainActivity)
                 refreshFleet()
+                refreshEngines()
             } catch (error: Exception) {
                 actionError = error.message ?: "Couldn't sign in to that server."
             } finally {
@@ -428,6 +441,7 @@ class MainActivity : ComponentActivity() {
                 activeChatKey = null
                 CompanionStreamService.start(this@MainActivity)
                 refreshFleet()
+                refreshEngines()
             } catch (error: Exception) {
                 actionError = error.message ?: "Couldn't pair with that computer."
             } finally {
@@ -656,12 +670,14 @@ class MainActivity : ComponentActivity() {
             settingsBusy = true
             settingsError = null
             settingsMessage = null
+            actionError = null
             try {
                 CompanionApi(saved).createTeam(name.trim(), chat.id)
                 refreshFleet()
                 settingsMessage = "${chat.name} leads the new team ${name.trim()}."
             } catch (error: Exception) {
                 settingsError = error.message ?: "Couldn't create the team."
+                actionError = settingsError
             } finally {
                 settingsBusy = false
             }
@@ -694,12 +710,14 @@ class MainActivity : ComponentActivity() {
             settingsBusy = true
             settingsError = null
             settingsMessage = null
+            actionError = null
             try {
                 CompanionApi(saved).leaveTeam(teamId, chat.id)
                 refreshFleet()
                 settingsMessage = "${chat.name} left the team."
             } catch (error: Exception) {
                 settingsError = error.message ?: "Couldn't leave the team."
+                actionError = settingsError
             } finally {
                 settingsBusy = false
             }
@@ -949,6 +967,79 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun patchBotProfileOrReport(
+        chat: ConversationRecord,
+        patch: JSONObject,
+        fallback: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        val saved = connection ?: return
+        lifecycleScope.launch {
+            actionError = null
+            try {
+                CompanionApi(saved).patchBotProfile(chat.id, patch)
+                onSuccess()
+                refreshFleet()
+            } catch (error: Exception) {
+                actionError = error.message ?: fallback
+            }
+        }
+    }
+
+    private fun setBotPinned(chat: ConversationRecord, pinned: Boolean) {
+        patchBotProfileOrReport(chat, JSONObject().put("pinned", pinned), "Couldn't update the bot.")
+    }
+
+    private fun setBotChief(chat: ConversationRecord, enabled: Boolean) {
+        patchBotProfileOrReport(chat, JSONObject().put("chiefOfStaff", enabled), "Couldn't update the bot.")
+    }
+
+    private fun markBotUnread(chat: ConversationRecord) {
+        patchBotProfileOrReport(chat, JSONObject().put("unread", true), "Couldn't mark the bot as unread.")
+    }
+
+    private fun updateBotProfile(chat: ConversationRecord, draft: BotProfileDraft) {
+        patchBotProfileOrReport(chat, draft.toJson(), "Couldn't update the bot.")
+    }
+
+    private fun archiveBot(chat: ConversationRecord) {
+        patchBotProfileOrReport(chat, JSONObject().put("hidden", true), "Couldn't archive the bot.") {
+            if (activeChatKey == chat.key) activeChatKey = null
+        }
+    }
+
+    private fun duplicateBot(chat: ConversationRecord) {
+        val saved = connection ?: return
+        lifecycleScope.launch {
+            actionError = null
+            try {
+                val copy = CompanionApi(saved).duplicateBot(chat.id)
+                chats = listOf(copy) + chats.filterNot { it.key == copy.key }
+                activeChatKey = copy.key
+                activeTab = MobileTab.CHATS
+                focusMessageId = null
+                refreshFleet()
+            } catch (error: Exception) {
+                actionError = error.message ?: "Couldn't duplicate the bot."
+            }
+        }
+    }
+
+    private fun deleteBot(chat: ConversationRecord) {
+        val saved = connection ?: return
+        lifecycleScope.launch {
+            actionError = null
+            try {
+                CompanionApi(saved).deleteBot(chat.id)
+                if (activeChatKey == chat.key) activeChatKey = null
+                chats = chats.filterNot { it.key == chat.key }
+                refreshFleet()
+            } catch (error: Exception) {
+                actionError = error.message ?: "Couldn't delete the bot."
+            }
+        }
+    }
+
     private fun checkForUpdates(manual: Boolean) {
         if (updateState.checking || updateState.downloading) return
         updateState = updateState.copy(checking = true, error = null, message = null)
@@ -1118,6 +1209,13 @@ private fun KodBotScreen(
     onJoinTeam: (ConversationRecord, String) -> Unit,
     onLeaveTeam: (ConversationRecord, String) -> Unit,
     onTransferTeam: (String, String) -> Unit,
+    onSetBotPinned: (ConversationRecord, Boolean) -> Unit,
+    onSetBotChief: (ConversationRecord, Boolean) -> Unit,
+    onMarkBotUnread: (ConversationRecord) -> Unit,
+    onUpdateBotProfile: (ConversationRecord, BotProfileDraft) -> Unit,
+    onDuplicateBot: (ConversationRecord) -> Unit,
+    onArchiveBot: (ConversationRecord) -> Unit,
+    onDeleteBot: (ConversationRecord) -> Unit,
     onDisconnect: () -> Unit,
 ) {
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
@@ -1179,6 +1277,7 @@ private fun KodBotScreen(
                         chat = chat,
                         connection = activeConnection,
                         engines = engines,
+                        visibleBotCount = chats.count { it.kind == "bot" && !it.hidden },
                         compact = compact,
                         loading = loading,
                         focusMessageId = focusMessageId,
@@ -1191,6 +1290,15 @@ private fun KodBotScreen(
                         onTranscribe = onTranscribe,
                         onOpenLink = onOpenReport,
                         onRefresh = onRefresh,
+                        onCreateTeam = onCreateTeam,
+                        onLeaveTeam = onLeaveTeam,
+                        onSetBotPinned = onSetBotPinned,
+                        onSetBotChief = onSetBotChief,
+                        onMarkBotUnread = onMarkBotUnread,
+                        onUpdateBotProfile = onUpdateBotProfile,
+                        onDuplicateBot = onDuplicateBot,
+                        onArchiveBot = onArchiveBot,
+                        onDeleteBot = onDeleteBot,
                     )
                 }
                 val settingsContent: @Composable () -> Unit = {
@@ -1767,6 +1875,7 @@ private fun ChatScreen(
     chat: ConversationRecord,
     connection: CompanionConnection,
     engines: List<EngineRecord>,
+    visibleBotCount: Int,
     compact: Boolean = true,
     loading: Boolean,
     focusMessageId: String? = null,
@@ -1779,12 +1888,25 @@ private fun ChatScreen(
     onTranscribe: suspend (File) -> String,
     onOpenLink: (MessageLinkRecord) -> Unit,
     onRefresh: () -> Unit,
+    onCreateTeam: (ConversationRecord, String) -> Unit,
+    onLeaveTeam: (ConversationRecord, String) -> Unit,
+    onSetBotPinned: (ConversationRecord, Boolean) -> Unit,
+    onSetBotChief: (ConversationRecord, Boolean) -> Unit,
+    onMarkBotUnread: (ConversationRecord) -> Unit,
+    onUpdateBotProfile: (ConversationRecord, BotProfileDraft) -> Unit,
+    onDuplicateBot: (ConversationRecord) -> Unit,
+    onArchiveBot: (ConversationRecord) -> Unit,
+    onDeleteBot: (ConversationRecord) -> Unit,
 ) {
     var draft by rememberSaveable(chat.key) { mutableStateOf("") }
     var pagesOpen by remember(chat.key) { mutableStateOf(false) }
     var tasksOpen by remember(chat.key) { mutableStateOf(false) }
     var botMenuOpen by remember(chat.key) { mutableStateOf(false) }
     var inChatSearchOpen by remember(chat.key) { mutableStateOf(false) }
+    var profileOpen by remember(chat.key) { mutableStateOf(false) }
+    var createTeamOpen by remember(chat.key) { mutableStateOf(false) }
+    var deleteBotOpen by remember(chat.key) { mutableStateOf(false) }
+    var newTeamName by rememberSaveable(chat.key) { mutableStateOf("") }
     var localFocusMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
     var pageViewer by remember(chat.key) { mutableStateOf<PageArtifactRecord?>(null) }
     var attachments by rememberSaveable(chat.key) { mutableStateOf(emptyList<PendingAttachment>()) }
@@ -1792,6 +1914,9 @@ private fun ChatScreen(
     var attachmentError by rememberSaveable(chat.key) { mutableStateOf<String?>(null) }
     var choosingAttachment by rememberSaveable(chat.key) { mutableStateOf(false) }
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val copiedLabel = tr("Copied")
+    val copyFailedLabel = tr("Copy failed")
     val scope = rememberCoroutineScope()
     val recorder = remember { VoiceRecorder(context) }
     var micGranted by remember {
@@ -2056,6 +2181,7 @@ private fun ChatScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         val modelSubtitle = chatModelSubtitle(chat, engines).let { if (it == "Agent") tr("Agent") else it }
+        val menuState = botMenuState(chat, engines, visibleBotCount)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2079,13 +2205,26 @@ private fun ChatScreen(
                 BotAvatar(color = chat.color, name = chat.name, size = 34.dp, role = chat.role, shape = chat.mascotShape)
             }
             Column(modifier = Modifier.weight(1f).padding(start = 9.dp)) {
-                Text(
-                    chat.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        chat.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (chat.chiefOfStaff) {
+                        Text(
+                            " ★",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (chat.pinned) {
+                        Text(" 📌", fontSize = 11.sp)
+                    }
+                }
                 Row(
                     modifier = Modifier.padding(top = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2133,28 +2272,83 @@ private fun ChatScreen(
                     onDismissRequest = { botMenuOpen = false },
                 ) {
                     if (chat.kind == "bot") {
-                        DropdownMenuItem(
-                            text = { Text(tr("Tasks")) },
-                            onClick = {
-                                botMenuOpen = false
-                                tasksOpen = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(tr("Pages")) },
-                            onClick = {
-                                botMenuOpen = false
-                                pagesOpen = true
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(tr("Search in chat")) },
-                        onClick = {
+                        BotMenuItem("Tasks") {
+                            botMenuOpen = false
+                            tasksOpen = true
+                        }
+                        BotMenuItem("Pages") {
+                            botMenuOpen = false
+                            pagesOpen = true
+                        }
+                        BotMenuItem("Search in chat") {
                             botMenuOpen = false
                             inChatSearchOpen = true
-                        },
-                    )
+                        }
+                        BotMenuDivider()
+                        BotMenuItem(menuState.pinLabel) {
+                            botMenuOpen = false
+                            onSetBotPinned(chat, menuState.pinTarget)
+                        }
+                        BotMenuItem(
+                            label = menuState.chiefLabel,
+                            enabled = menuState.chiefEnabled,
+                            hint = menuState.chiefHint,
+                        ) {
+                            botMenuOpen = false
+                            onSetBotChief(chat, !chat.chiefOfStaff)
+                        }
+                        BotMenuItem(
+                            label = menuState.teamLabel,
+                            enabled = menuState.teamEnabled,
+                            hint = menuState.teamHint,
+                        ) {
+                            botMenuOpen = false
+                            if (chat.teamId == null) {
+                                newTeamName = "${chat.name}'s team"
+                                createTeamOpen = true
+                            } else {
+                                chat.teamId?.let { teamId -> onLeaveTeam(chat, teamId) }
+                            }
+                        }
+                        BotMenuItem("Mark as Unread") {
+                            botMenuOpen = false
+                            onMarkBotUnread(chat)
+                        }
+                        BotMenuDivider()
+                        BotMenuItem("Edit Profile") {
+                            botMenuOpen = false
+                            profileOpen = true
+                        }
+                        BotMenuItem("Duplicate") {
+                            botMenuOpen = false
+                            onDuplicateBot(chat)
+                        }
+                        BotMenuDivider()
+                        BotMenuItem("Copy conversation ID") {
+                            botMenuOpen = false
+                            runCatching { clipboard.setText(AnnotatedString(chat.threadId)) }
+                                .onSuccess { Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show() }
+                                .onFailure { Toast.makeText(context, copyFailedLabel, Toast.LENGTH_SHORT).show() }
+                        }
+                        BotMenuDivider()
+                        BotMenuItem(
+                            label = "Archive",
+                            enabled = menuState.archiveEnabled,
+                            hint = menuState.archiveHint,
+                        ) {
+                            botMenuOpen = false
+                            onArchiveBot(chat)
+                        }
+                        BotMenuItem("Delete", danger = true) {
+                            botMenuOpen = false
+                            deleteBotOpen = true
+                        }
+                    } else {
+                        BotMenuItem("Search in chat") {
+                            botMenuOpen = false
+                            inChatSearchOpen = true
+                        }
+                    }
                 }
             }
             if (chat.busy) {
@@ -2520,6 +2714,62 @@ private fun ChatScreen(
             },
         )
     }
+    if (profileOpen) {
+        BotProfileDialog(
+            chat = chat,
+            onDismiss = { profileOpen = false },
+            onSave = { draft ->
+                profileOpen = false
+                onUpdateBotProfile(chat, draft)
+            },
+        )
+    }
+    if (createTeamOpen) {
+        AlertDialog(
+            onDismissRequest = { createTeamOpen = false },
+            title = { Text(tr("Create team")) },
+            text = {
+                OutlinedTextField(
+                    value = newTeamName,
+                    onValueChange = { newTeamName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr("Team name")) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = newTeamName.trim()
+                        if (name.isNotEmpty()) {
+                            createTeamOpen = false
+                            onCreateTeam(chat, name)
+                        }
+                    },
+                    enabled = newTeamName.trim().isNotEmpty(),
+                ) { Text(tr("Create team")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { createTeamOpen = false }) { Text(tr("Cancel")) }
+            },
+        )
+    }
+    if (deleteBotOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteBotOpen = false },
+            title = { Text(tr("Delete ${chat.name}?")) },
+            text = { Text(tr("This deletes the bot, every task transcript, and its workspace. This can't be undone.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteBotOpen = false
+                    onDeleteBot(chat)
+                }) { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteBotOpen = false }) { Text(tr("Cancel")) }
+            },
+        )
+    }
     pageViewer?.let { page ->
         PageViewer(connection = connection, page = page, onClose = { pageViewer = null })
     }
@@ -2676,6 +2926,208 @@ private fun WorkingBubble(group: Boolean) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotMenuDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 4.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    )
+}
+
+@Composable
+private fun BotMenuItem(
+    label: String,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    hint: String? = null,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    tr(label),
+                    color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
+                if (!enabled && !hint.isNullOrBlank()) {
+                    Text(
+                        tr(hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
+            }
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun BotProfileDialog(
+    chat: ConversationRecord,
+    onDismiss: () -> Unit,
+    onSave: (BotProfileDraft) -> Unit,
+) {
+    var name by rememberSaveable(chat.key) { mutableStateOf(chat.name) }
+    var title by rememberSaveable(chat.key) { mutableStateOf(chat.title) }
+    var description by rememberSaveable(chat.key) { mutableStateOf(chat.description) }
+    var color by rememberSaveable(chat.key) { mutableStateOf(chat.color) }
+    var role by rememberSaveable(chat.key) { mutableStateOf(chat.role) }
+    var mascotShape by rememberSaveable(chat.key) { mutableStateOf(chat.mascotShape) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        tr("Edit Profile"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = tr("Close"))
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BotAvatar(
+                            color = color,
+                            name = name.ifBlank { chat.name.ifBlank { "?" } },
+                            size = 64.dp,
+                            role = role,
+                            shape = mascotShape,
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(name.ifBlank { chat.name }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                tr("Edit Profile"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Name")) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Title")) },
+                        placeholder = { Text(tr("Describe what your agent does")) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Description")) },
+                        placeholder = { Text(tr("What this agent is for")) },
+                        minLines = 3,
+                        maxLines = 6,
+                    )
+                    Text(tr("Role"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        MobileFilterChip(
+                            label = "Auto",
+                            selected = role == null,
+                            onClick = { role = null },
+                        )
+                        BOT_PROFILE_ROLES.forEach { option ->
+                            MobileFilterChip(
+                                label = botRoleLabelKey(option),
+                                selected = role == option,
+                                onClick = { role = option },
+                            )
+                        }
+                    }
+                    Text(tr("Color"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BOT_PROFILE_COLORS.forEach { option ->
+                            val selected = color == option
+                            Surface(
+                                modifier = Modifier.size(36.dp).clickable { color = option },
+                                shape = CircleShape,
+                                color = crewColor(option),
+                                border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+                                else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(tr("Shape"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        MobileFilterChip(
+                            label = "Auto",
+                            selected = mascotShape == null,
+                            onClick = { mascotShape = null },
+                        )
+                        BOT_PROFILE_SHAPES.forEach { option ->
+                            MobileFilterChip(
+                                label = botShapeLabelKey(option),
+                                selected = mascotShape == option,
+                                onClick = { mascotShape = option },
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                        Text(tr("Cancel"))
+                    }
+                    Button(
+                        onClick = {
+                            onSave(
+                                BotProfileDraft(
+                                    name = name.trim(),
+                                    title = title,
+                                    description = description,
+                                    color = color,
+                                    role = role,
+                                    mascotShape = mascotShape,
+                                ),
+                            )
+                        },
+                        enabled = name.trim().isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                    ) { Text(tr("Save")) }
+                }
             }
         }
     }

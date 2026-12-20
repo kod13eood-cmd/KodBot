@@ -176,6 +176,7 @@ data class EngineRecord(
     val authenticated: Boolean?,
     val defaultModel: String,
     val models: List<ModelOptionRecord>,
+    val canCoordinate: Boolean = false,
 ) {
     val ready: Boolean get() = state == "available" && authenticated != false
 }
@@ -198,6 +199,10 @@ data class ConversationRecord(
     val color: String = "green",
     val role: String? = null,
     val mascotShape: String? = null,
+    val title: String = "",
+    val description: String = "",
+    val pinned: Boolean = false,
+    val chiefOfStaff: Boolean = false,
     val teamId: String? = null,
     val teamName: String? = null,
     val teamIsLeader: Boolean = false,
@@ -549,6 +554,24 @@ class CompanionApi(private val connection: CompanionConnection) {
             "?botId=" + URLEncoder.encode(it, Charsets.UTF_8.name())
         }.orEmpty()
         parseUsageCaps(JSONObject(request("GET", "/api/usage/caps$query")))
+    }
+
+    suspend fun patchBotProfile(botId: String, patch: JSONObject) {
+        withContext(Dispatchers.IO) {
+            request("PATCH", "/api/bots/${encodePath(botId)}/profile", patch)
+        }
+    }
+
+    suspend fun duplicateBot(botId: String): ConversationRecord = withContext(Dispatchers.IO) {
+        val response = JSONObject(request("POST", "/api/bots/${encodePath(botId)}/duplicate", JSONObject()))
+        response.optJSONObject("bot")?.toBotConversation()
+            ?: throw IOException("The computer didn't return the duplicated bot.")
+    }
+
+    suspend fun deleteBot(botId: String) {
+        withContext(Dispatchers.IO) {
+            request("DELETE", "/api/bots/${encodePath(botId)}")
+        }
     }
 
     suspend fun createRoutine(draft: RoutineDraft): RoutineRecord = withContext(Dispatchers.IO) {
@@ -1014,6 +1037,10 @@ class CompanionApi(private val connection: CompanionConnection) {
                 color = optString("color", "green"),
                 role = optString("role").takeIf(String::isNotBlank),
                 mascotShape = optString("mascotShape").takeIf(String::isNotBlank),
+                title = optString("title"),
+                description = optString("description"),
+                pinned = optBoolean("pinned"),
+                chiefOfStaff = optBoolean("chiefOfStaff"),
                 teamId = team?.id,
                 teamName = team?.name,
                 teamIsLeader = team?.leaderBotId == optString("id"),
@@ -1058,6 +1085,7 @@ class CompanionApi(private val connection: CompanionConnection) {
             val snapshot = optJSONObject("snapshot") ?: JSONObject()
             val catalog = optJSONObject("models") ?: JSONObject()
             val options = catalog.optJSONArray("options") ?: JSONArray()
+            val capabilities = optJSONObject("capabilities")
             return EngineRecord(
                 instanceId = optString("instanceId"),
                 displayName = optString("displayName", optString("driverKind", "Engine")),
@@ -1079,6 +1107,7 @@ class CompanionApi(private val connection: CompanionConnection) {
                         )
                     }
                 },
+                canCoordinate = capabilities?.optBoolean("agentsMcp") == true,
             )
         }
 

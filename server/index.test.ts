@@ -583,6 +583,103 @@ describe("harness HTTP API", () => {
     expect((await api("PATCH", "/api/bots/missing/auto-model", { autoModel: false })).status).toBe(404);
   });
 
+  it("exposes a narrow companion bot-menu profile route", async () => {
+    const bot = (await api("POST", "/api/bots")).body.bot;
+    const patched = await api("PATCH", `/api/bots/${bot.id}/profile`, {
+      name: "  Scout  ",
+      title: "Researcher",
+      description: "Finds sources and checks facts",
+      color: "cyan",
+      role: "researcher",
+      mascotShape: "star",
+      pinned: true,
+      unread: true,
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.bot).toMatchObject({
+      name: "Scout",
+      title: "Researcher",
+      description: "Finds sources and checks facts",
+      color: "cyan",
+      role: "researcher",
+      mascotShape: "star",
+      pinned: true,
+      unread: true,
+    });
+
+    // Presentation/menu fields only: execution policy and workspace stay on
+    // the general desktop PATCH, which the companion does not expose.
+    for (const forbidden of [
+      { autoApprove: true },
+      { alwaysAllow: ["Bash:git"] },
+      { cwd: "/tmp" },
+      { computer: "vm" },
+      { unknownField: 1 },
+    ]) {
+      expect((await api("PATCH", `/api/bots/${bot.id}/profile`, forbidden)).status).toBe(400);
+    }
+    expect((await api("PATCH", `/api/bots/${bot.id}/profile`, {})).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/${bot.id}/profile`, { name: "x".repeat(101) })).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/${bot.id}/profile`, { color: "bogus" })).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/${bot.id}/profile`, { pinned: "yes" })).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/missing/profile`, { pinned: true })).status).toBe(404);
+
+    const cleared = await api("PATCH", `/api/bots/${bot.id}/profile`, { role: null, mascotShape: null, unread: false });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.bot.role).toBeUndefined();
+    expect(cleared.body.bot.mascotShape ?? null).toBeNull();
+    expect(cleared.body.bot.unread).toBe(false);
+
+    const archived = await api("PATCH", `/api/bots/${bot.id}/profile`, { hidden: true });
+    expect(archived.status).toBe(200);
+    expect(archived.body.bot.hidden).toBe(true);
+    const restored = await api("PATCH", `/api/bots/${bot.id}/profile`, { hidden: false });
+    expect(restored.status).toBe(200);
+    expect(restored.body.bot.hidden).toBe(false);
+
+    // The test fixture's engine cannot contact teammates, so Chief of Staff
+    // is refused with the same hint the desktop menu shows.
+    const chief = await api("PATCH", `/api/bots/${bot.id}/profile`, { chiefOfStaff: true });
+    expect(chief.status).toBe(409);
+    expect(chief.body.error).toMatch(/Claude or ACP/);
+  });
+
+  it("duplicates a bot with its profile and routing fields", async () => {
+    const bot = (await api("POST", "/api/bots")).body.bot;
+    await api("PATCH", `/api/bots/${bot.id}/profile`, {
+      name: "Scout",
+      title: "Researcher",
+      description: "Finds sources",
+      color: "cyan",
+      role: "researcher",
+      mascotShape: "orb",
+    });
+    await api("PATCH", `/api/bots/${bot.id}`, { notifications: false, computer: "vm" });
+    await api("PATCH", `/api/bots/${bot.id}/auto-model`, {
+      autoModel: true,
+      autoModelPool: [{ instanceId: "ghost", model: "ghost-1" }],
+    });
+
+    const copied = await api("POST", `/api/bots/${bot.id}/duplicate`);
+    expect(copied.status).toBe(201);
+    expect(copied.body.bot.id).not.toBe(bot.id);
+    expect(copied.body.bot.threadId).not.toBe(bot.threadId);
+    expect(copied.body.bot).toMatchObject({
+      name: "Scout copy",
+      title: "Researcher",
+      description: "Finds sources",
+      color: "cyan",
+      role: "researcher",
+      mascotShape: "orb",
+      notifications: false,
+      computer: "vm",
+      autoModel: true,
+      autoModelPool: [{ instanceId: "ghost", model: "ghost-1" }],
+    });
+    expect(copied.body.bot.pinned).toBeUndefined();
+    expect((await api("POST", "/api/bots/missing/duplicate")).status).toBe(404);
+  });
+
   it("keeps routine suggestions off by default and round-trips the opt-in", async () => {
     const bot = (await api("POST", "/api/bots")).body.bot;
     expect(bot.offerRoutines).toBeUndefined();
