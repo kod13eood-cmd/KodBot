@@ -79,7 +79,7 @@ export function summarizeRuntime(e: RuntimeEvent): { summary: string; tone: Insp
     case "item.started":
       return { summary: `${e.itemType}${e.title ? `: ${clip(oneLine(e.title))}` : " started"}`, tone: "plain" };
     case "item.updated":
-      return { summary: `${e.itemType} updated${typeof e.tokens === "number" ? ` · ${e.tokens} tok` : ""}`, tone: "plain" };
+      return { summary: `${e.itemType} updated${e.title ? `: ${clip(oneLine(e.title))}` : ""}${typeof e.tokens === "number" ? ` · ${e.tokens} tok` : ""}`, tone: "plain" };
     case "item.completed":
       if (e.itemType === "assistant_text") return { summary: `assistant: ${clip(oneLine(e.text))}`, tone: "plain" };
       return { summary: `tool ${e.ok ? "ok" : "failed"}`, tone: e.ok ? "plain" : "error" };

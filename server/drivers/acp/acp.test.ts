@@ -260,6 +260,19 @@ describe("ACP turns (fake CLI)", () => {
     expect(instance.adapter.hasSession("t-happy")).toBe(false);
   });
 
+  it("enriches a tool call from a later ACP tool_call_update with rawInput", async () => {
+    await create(GrokAgentDriver, "tool-detail");
+    await instance.adapter.sendTurn({ threadId: "t-tool-detail", text: "go" });
+    await recorder.until((e) => e.type === "turn.completed");
+
+    const started = recorder.events.find((e) => e.type === "item.started" && e.itemType === "tool");
+    expect(started).toMatchObject({ itemId: "tc-detail", title: "shell" });
+    const updated = recorder.events.find((e) => e.type === "item.updated" && e.itemType === "tool");
+    expect(updated).toMatchObject({ itemId: "tc-detail", title: "shell: echo hi" });
+    const completedIndex = recorder.events.findIndex((e) => e.type === "item.completed" && e.itemType === "tool");
+    expect(recorder.events.indexOf(updated!)).toBeLessThan(completedIndex);
+  });
+
   it("reads token usage from the root of the prompt result", async () => {
     process.env.FAKE_ACP_USAGE_ROOT = "1";
     await create();

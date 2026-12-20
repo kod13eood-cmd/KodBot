@@ -450,6 +450,29 @@ function handle(msg: any) {
         });
         return;
       }
+      if (mode === "tool-detail") {
+        // OpenCode-shaped: the first event carries only a bare title, and
+        // the real arguments arrive in the first tool_call_update.
+        out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call", toolCallId: "tc-detail", title: "shell", kind: "execute", rawInput: {} } } });
+        out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-detail", status: "in_progress", title: "shell", rawInput: { command: "echo hi" } } } });
+        out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-detail", status: "completed" } } });
+        complete();
+        return;
+      }
+      if (mode === "tool-loop") {
+        // OpenCode sends tool_call with a generic title and empty rawInput,
+        // then the real command arrives in tool_call_update. Five identical
+        // calls must become five countable calls once enriched.
+        for (let i = 0; i < 5; i++) {
+          const toolCallId = `tc-loop-${i}`;
+          out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call", toolCallId, title: "shell", kind: "execute", rawInput: {} } } });
+          out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress", title: "shell", rawInput: { command: "echo same" } } } });
+          out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" } } });
+        }
+        out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "loop done" } } } });
+        complete();
+        return;
+      }
       if (mode !== "empty-reply") playTurn();
       if (mode === "permission") {
         // ask the client to approve a tool, then complete once answered

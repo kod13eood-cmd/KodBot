@@ -89,7 +89,7 @@ import { channelSystem, changingSystem } from "./prompt-once.ts";
 import { toolTrace } from "./tool-trace.ts";
 import { roomContext, transcriptTurns } from "./conversation-context.ts";
 import { replyContext, replyExcerpt } from "./reply.ts";
-import { TurnWatchdog } from "./turn-watchdog.ts";
+import { TurnWatchdog, type WatchedTurn } from "./turn-watchdog.ts";
 import { APP_VERSION } from "./version.ts";
 import {
   ensureWorkspace,
@@ -846,50 +846,91 @@ const turnSpeakers = new Map<string, { speakerId: string; speakerName: string; s
 // unique arguments would let one pathological turn grow the server forever.
 const repeats = new RepeatDetector({ thresholds: [5, 10, 20], maxKeysPerThread: 256 });
 
-// ── stall watchdog ─────────────────────────────────────────────────────
+// ── stall watchdog + runaway ceiling ───────────────────────────────────
 // ask_bot has a 4-minute ceiling and room turns a 5-minute one; the main
 // 1:1 path had none, so a wedged CLI left its bot busy forever. The
-// watchdog stops a turn whose thread has emitted NOTHING for stallMs —
-// activity-based, so an hour-long turn that keeps streaming is never
-// touched, and turns parked on a human approval are exempt.
+// watchdog stops a turn whose thread has emitted NOTHING for stallMs, and
+// also enforces a hard active-time ceiling because a continuous tool loop
+// keeps emitting events and would never trip a silence-only timer. Turns
+// parked on a human approval are exempt from both clocks.
 const TURN_STALL_MS = Math.max(60_000, Number(process.env.OC_TURN_STALL_MS) || 20 * 60_000);
+const TURN_MAX_MS = Math.max(60_000, Number(process.env.OC_TURN_MAX_MS) || 30 * 60_000);
+
+function stopOverrunTurn(turn: WatchedTurn, message: string, delegationFailure: string) {
+  repeats.settle(turn.threadId);
+  const bot = store.bot(turn.botId);
+  const instance = bot ? registry.get(bot.modelSelection.instanceId) : null;
+  void instance?.adapter.interruptTurn(turn.threadId).catch(() => {});
+  store.appendMessage(turn.threadId, {
+    role: "bot",
+    kind: "activity",
+    tool: { name: message, ok: false },
+  });
+  finalizeDelegationWatch(turn.threadId, false, "", delegationFailure);
+  turnUsage.delete(turn.threadId);
+  // ACP interruption settles within five seconds; other adapters settle
+  // sooner. Keep ownership during that grace period so another turn cannot
+  // overlap the process we are stopping. The normal turn.completed fold
+  // clears it first when the adapter responds.
+  const release = setTimeout(() => {
+    const group = store.groupByThread(turn.threadId);
+    const speaker = groupSpeakers.get(turn.threadId);
+    if (group && group.busyBotId === turn.botId && speaker?.botId === turn.botId) {
+      groupSpeakers.delete(turn.threadId);
+      store.patchGroup(group.id, { busyBotId: null, unread: true });
+    }
+    const currentBot = store.bot(turn.botId);
+    if (currentBot?.busy) {
+      stopScreenPoller(currentBot.id);
+      store.setActivity(currentBot.id, "idle");
+    }
+  }, 6_000);
+  release.unref?.();
+}
+
 const watchdog = new TurnWatchdog({
   stallMs: TURN_STALL_MS,
+  maxTurnMs: TURN_MAX_MS,
   checkMs: 60_000,
   onStall: (turn) => {
-    repeats.settle(turn.threadId);
-    const bot = store.bot(turn.botId);
-    const instance = bot ? registry.get(bot.modelSelection.instanceId) : null;
-    void instance?.adapter.interruptTurn(turn.threadId).catch(() => {});
     const minutes = Math.round(TURN_STALL_MS / 60_000);
-    store.appendMessage(turn.threadId, {
-      role: "bot",
-      kind: "activity",
-      tool: { name: `error: no activity for ${minutes} minutes — the turn was stopped`, ok: false },
-    });
-    finalizeDelegationWatch(turn.threadId, false, "", "Delegated turn stalled and was stopped");
-    turnUsage.delete(turn.threadId);
-    // ACP interruption settles within five seconds; other adapters settle
-    // sooner. Keep ownership during that grace period so another turn cannot
-    // overlap the process we are stopping. The normal turn.completed fold
-    // clears it first when the adapter responds.
-    const release = setTimeout(() => {
-      const group = store.groupByThread(turn.threadId);
-      const speaker = groupSpeakers.get(turn.threadId);
-      if (group && group.busyBotId === turn.botId && speaker?.botId === turn.botId) {
-        groupSpeakers.delete(turn.threadId);
-        store.patchGroup(group.id, { busyBotId: null, unread: true });
-      }
-      const currentBot = store.bot(turn.botId);
-      if (currentBot?.busy) {
-        stopScreenPoller(currentBot.id);
-        store.setActivity(currentBot.id, "idle");
-      }
-    }, 6_000);
-    release.unref?.();
+    stopOverrunTurn(
+      turn,
+      `error: no activity for ${minutes} minutes — the turn was stopped`,
+      "Delegated turn stalled and was stopped",
+    );
+  },
+  onMaxTurn: (turn) => {
+    const minutes = Math.round(TURN_MAX_MS / 60_000);
+    stopOverrunTurn(
+      turn,
+      `error: turn exceeded ${minutes} minutes and was stopped to prevent a runaway loop`,
+      "Delegated turn exceeded the time limit and was stopped",
+    );
   },
 });
 watchdog.start();
+
+/** Stop every turn this bot actually has in flight — not only the currently
+ * selected task. A running task keeps its own thread even when the person
+ * switches to another task; interrupting only bot.threadId would miss the
+ * live turn. Busy room threads and detached routine tasks belong to the same
+ * bot record, so sweep every task thread and busy room across live engines. */
+async function interruptBotTurns(bot: BotRecord): Promise<void> {
+  const threadIds = new Set<string>([bot.threadId]);
+  for (const task of store.tasks(bot.id)) threadIds.add(task.threadId);
+  for (const group of store.groups) {
+    if (group.busyBotId === bot.id) threadIds.add(group.threadId);
+  }
+  const calls: Array<Promise<void>> = [];
+  for (const instance of registry.instances()) {
+    for (const threadId of threadIds) {
+      if (!instance.adapter.hasSession(threadId)) continue;
+      calls.push(instance.adapter.interruptTurn(threadId).catch(() => {}));
+    }
+  }
+  await Promise.all(calls);
+}
 
 bus.subscribe((event: RuntimeEvent) => {
   if (event.type === "request.opened") watchdog.setWaitingOnHuman(event.threadId, true);
@@ -1077,6 +1118,19 @@ bus.subscribe((event: RuntimeEvent) => {
         // through file edits must not trigger one per tool.
         if (bot && /computer|screenshot|click|type_text|press_key|scroll|open_url/i.test(toolName)) {
           pokeScreenPoller(bot.id);
+        }
+      }
+      break;
+    case "item.updated":
+      if (event.itemType === "tool" && event.itemId && event.title) {
+        const messageId = toolMessageByItem.get(`${event.threadId}:${event.itemId}`);
+        if (messageId) {
+          const existing = store.messagesFor(event.threadId).find((m) => m.id === messageId)?.tool;
+          if (existing && existing.name !== event.title) {
+            store.patchMessage(event.threadId, messageId, {
+              tool: { ...existing, name: event.title, spoken: narrateTool(event.title) ?? undefined },
+            });
+          }
         }
       }
       break;
@@ -1518,11 +1572,12 @@ function finalizeDelegationWatch(
 // so; the human has Stop. Keyed on tool + arguments, so a bare tool name
 // (Claude's item.started carries only that) is never counted: five "Bash"
 // may be five different commands. Arguments come from ACP item titles and
-// from every permission ask's summary (the command being approved).
+// item.updated enrichments (OpenCode sends rawInput later), and from every
+// permission ask's summary (the command being approved).
 bus.subscribe((event: RuntimeEvent) => {
   if (event.type === "turn.completed" || event.type === "session.exited") return void repeats.settle(event.threadId);
   let key: string | null = null;
-  if (event.type === "item.started" && event.itemType === "tool") {
+  if ((event.type === "item.started" || event.type === "item.updated") && event.itemType === "tool") {
     // a title with more than a bare identifier is a call with arguments
     // (ACP: "echo hi", "Read src/x.ts"); a bare "Bash" is not countable
     const title = event.title ?? "";
@@ -4504,8 +4559,9 @@ const server = createServer(async (req, res) => {
     if (m && method === "DELETE") {
       const bot = store.bot(m[1]);
       if (!bot) return json(res, 404, { error: "no such bot" });
-      // a running turn dies with its bot
-      await registry.get(bot.modelSelection.instanceId)?.adapter.interruptTurn(bot.threadId).catch(() => {});
+      // a running turn dies with its bot — including tasks and rooms that
+      // are not the currently selected chat
+      await interruptBotTurns(bot);
       stopScreenPoller(bot.id);
       routines!.disableForBot(bot.id);
       webhooks.disableForBot(bot.id);
@@ -4840,16 +4896,8 @@ const server = createServer(async (req, res) => {
       const bot = store.bot(m[1]);
       if (!bot) return json(res, 404, { error: "no such bot" });
       const routineRun = routines!.activeRunForBot(bot.id);
-      if (routineRun) {
-        await routines!.cancelRun(routineRun.id);
-        return json(res, 200, { ok: true });
-      }
-      const instance = registry.get(bot.modelSelection.instanceId);
-      // a bot busy in a ROOM is running on the room's thread — stopping it
-      // from its own chat must reach that turn, not just the 1:1 thread
-      const busyGroup = store.groups.find((g) => g.busyBotId === bot.id);
-      if (busyGroup) await instance?.adapter.interruptTurn(busyGroup.threadId).catch(() => {});
-      await instance?.adapter.interruptTurn(bot.threadId);
+      if (routineRun) await routines!.cancelRun(routineRun.id);
+      await interruptBotTurns(bot);
       return json(res, 200, { ok: true });
     }
 

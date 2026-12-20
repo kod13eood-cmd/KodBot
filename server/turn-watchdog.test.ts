@@ -6,16 +6,19 @@ import { TurnWatchdog, type WatchedTurn } from "./turn-watchdog.ts";
 
 const STALL = 10_000;
 
-function rig() {
+function rig(opts: { maxTurnMs?: number } = {}) {
   let now = 0;
   const stalls: WatchedTurn[] = [];
+  const maxed: WatchedTurn[] = [];
   const dog = new TurnWatchdog({
     stallMs: STALL,
     checkMs: 60_000,
+    maxTurnMs: opts.maxTurnMs,
     onStall: (turn) => stalls.push(turn),
+    onMaxTurn: (turn) => maxed.push(turn),
     now: () => now,
   });
-  return { dog, stalls, tick: (ms: number) => (now += ms) };
+  return { dog, stalls, maxed, tick: (ms: number) => (now += ms) };
 }
 
 describe("TurnWatchdog", () => {
@@ -68,6 +71,50 @@ describe("TurnWatchdog", () => {
     tick(STALL * 2);
     dog.sweep();
     expect(stalls).toHaveLength(0);
+  });
+
+  it("caps a turn that keeps emitting events past the hard ceiling", () => {
+    const MAX = STALL * 5;
+    const { dog, stalls, maxed, tick } = rig({ maxTurnMs: MAX });
+    dog.watch("t1", "bot1");
+    // Stay active: every tick is shorter than the stall window.
+    for (let elapsed = 0; elapsed < MAX - STALL / 2; elapsed += STALL / 2) {
+      tick(STALL / 2);
+      dog.touch("t1");
+      dog.sweep();
+    }
+    expect(stalls).toHaveLength(0);
+    expect(maxed).toHaveLength(0);
+    tick(STALL / 2);
+    dog.touch("t1");
+    dog.sweep();
+    expect(stalls).toHaveLength(0);
+    expect(maxed).toEqual([expect.objectContaining({ threadId: "t1", botId: "bot1" })]);
+    expect(dog.watching("t1")).toBe(false);
+    dog.sweep();
+    expect(maxed).toHaveLength(1);
+  });
+
+  it("excludes time spent waiting on a human from the hard ceiling", () => {
+    const MAX = STALL * 5;
+    const { dog, maxed, tick } = rig({ maxTurnMs: MAX });
+    dog.watch("t1", "bot1");
+    tick(STALL);
+    dog.touch("t1");
+    dog.setWaitingOnHuman("t1", true);
+    tick(MAX * 10);
+    dog.sweep();
+    expect(maxed).toHaveLength(0);
+    dog.setWaitingOnHuman("t1", false);
+    // The wait was excluded, so the active budget continues from where it was.
+    tick(MAX - STALL - 1);
+    dog.touch("t1");
+    dog.sweep();
+    expect(maxed).toHaveLength(0);
+    tick(2);
+    dog.touch("t1");
+    dog.sweep();
+    expect(maxed).toEqual([expect.objectContaining({ threadId: "t1", botId: "bot1" })]);
   });
 
   it("re-watching a thread replaces the previous turn", () => {

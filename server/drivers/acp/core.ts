@@ -215,6 +215,29 @@ function decodeAcpConfig(defaultCli: string) {
   };
 }
 
+/** ACP `tool_call` starts with only a bare title for some agents (OpenCode
+ * sends "shell"/"read"/"execute" and an empty rawInput), while the actual
+ * command, path or URL arrives in the following `tool_call_update`. Build a
+ * stable, human-readable title from whichever fields are present so tool
+ * chips and repeat-call detection see what is really being run. */
+function acpToolTitle(update: any, fallback = "tool"): string {
+  const raw = update?.rawInput && typeof update.rawInput === "object" ? update.rawInput : {};
+  const base = String(update?.title || update?.kind || fallback || "tool").trim() || fallback || "tool";
+  const keys = ["command", "cmd", "path", "filePath", "file_path", "url", "query", "code", "pattern"];
+  let detail = "";
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim()) {
+      detail = value;
+      break;
+    }
+  }
+  if (!detail) return base.slice(0, 80);
+  const compact = detail.replace(/\s+/g, " ").trim();
+  if (!compact || compact === base || base.includes(compact)) return base.slice(0, 80);
+  return `${base}: ${compact}`.slice(0, 80);
+}
+
 export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> {
   const DRIVER_KIND = support.driverKind;
   const SOURCE = support.nativeSource;
@@ -378,6 +401,9 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
 
         let state = { settled: false, promptSent: false, text: "" };
         let asks = new Map<string, AskResolver>();
+        // Last title shown for each ACP toolCallId this turn, so a later
+        // tool_call_update can enrich a generic "shell" chip in place.
+        let pendingToolTitles = new Map<string, string>();
         let nextId = 1;
         let sessionId: string | null = null;
         let steeringSupported = false;
@@ -473,6 +499,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           warmTimer = null;
           state = { settled: false, promptSent: false, text: "" };
           asks = new Map();
+          pendingToolTitles = new Map();
           turnId = newId();
           if (interruptTimer) clearTimeout(interruptTimer);
           interruptTimer = null;
@@ -756,17 +783,41 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               break;
             }
             case "tool_call": {
+              const itemId = typeof u.toolCallId === "string" ? u.toolCallId : undefined;
+              const title = acpToolTitle(u);
+              if (itemId) pendingToolTitles.set(itemId, title);
               emit({
                 ...base(threadId, turnId),
                 type: "item.started",
                 itemType: "tool",
                 itemId: u.toolCallId,
-                title: String(u.rawInput?.command ?? u.title ?? "tool").slice(0, 80),
+                title,
               });
               break;
             }
             case "tool_call_update": {
+              const itemId = typeof u.toolCallId === "string" ? u.toolCallId : undefined;
+              if (itemId) {
+                const previous = pendingToolTitles.get(itemId);
+                let next = acpToolTitle(u, previous);
+                // Never regress an enriched chip back to a bare title when a
+                // later status-only update repeats the generic name.
+                if (previous !== undefined && /\s|\//.test(previous.trim()) && !/\s|\//.test(next.trim())) {
+                  next = previous;
+                }
+                if (previous !== undefined && next !== previous) {
+                  pendingToolTitles.set(itemId, next);
+                  emit({
+                    ...base(threadId, turnId),
+                    type: "item.updated",
+                    itemType: "tool",
+                    itemId,
+                    title: next,
+                  });
+                }
+              }
               if (u.status === "completed" || u.status === "failed") {
+                if (itemId) pendingToolTitles.delete(itemId);
                 emit({
                   ...base(threadId, turnId),
                   type: "item.completed",
