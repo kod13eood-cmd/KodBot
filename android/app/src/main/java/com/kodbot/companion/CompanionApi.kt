@@ -128,12 +128,30 @@ data class MessageLinkRecord(
     val threadId: String,
 )
 
+data class TaskRouteRecord(
+    val skill: String,
+    val instanceId: String,
+    val model: String,
+)
+
+data class TaskUsageRecord(
+    val input: Long,
+    val output: Long,
+    val costUsd: Double?,
+    val turns: Int,
+    val route: TaskRouteRecord? = null,
+) {
+    val totalTokens: Long get() = input + output
+}
+
 data class TaskSummaryRecord(
     val title: String,
     val threadId: String,
     val unread: Boolean,
     val archived: Boolean,
     val createdAt: Long,
+    val usage: TaskUsageRecord? = null,
+    val cwd: String? = null,
 )
 
 data class TranscriptMessage(
@@ -151,6 +169,8 @@ data class TranscriptMessage(
     val page: PageArtifactRecord? = null,
     /** Server timestamp for day separators; 0 when an older frame omits it. */
     val at: Long = 0L,
+    /** Activity outcome: null while running/unknown, true ok, false failed. */
+    val toolOk: Boolean? = null,
 )
 
 data class ModelSelectionRecord(
@@ -1135,6 +1155,11 @@ class CompanionApi(private val connection: CompanionConnection) {
             }
             val link = parseRunLink(optJSONObject("link"))
             val page = parsePageArtifact(optJSONObject("page"))
+            val toolOk = if (toolJson != null && toolJson.has("ok") && !toolJson.isNull("ok")) {
+                toolJson.optBoolean("ok")
+            } else {
+                null
+            }
             return TranscriptMessage(
                 id = optString("id"),
                 role = optString("role", "bot"),
@@ -1147,6 +1172,7 @@ class CompanionApi(private val connection: CompanionConnection) {
                 link = link,
                 page = page,
                 at = optLong("at", optLong("createdAt", 0L)),
+                toolOk = toolOk,
             )
         }
     }
@@ -1162,19 +1188,52 @@ internal fun parseRunLink(json: JSONObject?): MessageLinkRecord? {
     return MessageLinkRecord(json.optString("label", "See full run"), botId, threadId)
 }
 
+internal fun parseTaskUsage(json: JSONObject?): TaskUsageRecord? {
+    if (json == null) return null
+    val routeJson = json.optJSONObject("route")
+    val route = routeJson?.let { entry ->
+        TaskRouteRecord(
+            skill = entry.optString("skill"),
+            instanceId = entry.optString("instanceId"),
+            model = entry.optString("model"),
+        )
+    }?.takeIf { it.skill.isNotBlank() || it.instanceId.isNotBlank() || it.model.isNotBlank() }
+    val costUsd = if (json.has("costUsd") && !json.isNull("costUsd")) {
+        json.optDouble("costUsd", 0.0).takeIf(Double::isFinite)
+    } else {
+        null
+    }
+    return TaskUsageRecord(
+        input = json.optLong("input", 0L).coerceAtLeast(0L),
+        output = json.optLong("output", 0L).coerceAtLeast(0L),
+        costUsd = costUsd,
+        turns = json.optInt("turns", 0).coerceAtLeast(0),
+        route = route,
+    )
+}
+
 internal fun parseTaskSummaries(json: JSONArray?): List<TaskSummaryRecord> {
     if (json == null) return emptyList()
     return (0 until json.length()).mapNotNull { index ->
         json.optJSONObject(index)?.let { task ->
             val threadId = task.optString("threadId")
             if (threadId.isBlank()) null
-            else TaskSummaryRecord(
-                title = task.optString("title", "Task"),
-                threadId = threadId,
-                unread = task.optBoolean("unread"),
-                archived = task.optLong("archivedAt", 0L) > 0L,
-                createdAt = task.optLong("createdAt"),
-            )
+            else {
+                val cwd = if (task.has("cwd") && !task.isNull("cwd")) {
+                    task.optString("cwd").takeIf(String::isNotBlank)
+                } else {
+                    null
+                }
+                TaskSummaryRecord(
+                    title = task.optString("title", "Task"),
+                    threadId = threadId,
+                    unread = task.optBoolean("unread"),
+                    archived = task.optLong("archivedAt", 0L) > 0L,
+                    createdAt = task.optLong("createdAt"),
+                    usage = parseTaskUsage(task.optJSONObject("usage")),
+                    cwd = cwd,
+                )
+            }
         }
     }
 }

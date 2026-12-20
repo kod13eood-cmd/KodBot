@@ -92,6 +92,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +112,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -158,6 +160,8 @@ class MainActivity : ComponentActivity() {
     private var appTheme by mutableStateOf(AppTheme.SYSTEM)
     private var showHiddenBots by mutableStateOf(false)
     private var showGroups by mutableStateOf(true)
+    private var developerMode by mutableStateOf(false)
+    private val developerReasoning = mutableStateMapOf<String, String>()
     private var engines by mutableStateOf<List<EngineRecord>>(emptyList())
     private var settingsBusy by mutableStateOf(false)
     private var settingsMessage by mutableStateOf<String?>(null)
@@ -191,6 +195,7 @@ class MainActivity : ComponentActivity() {
         appTheme = ThemeStore.load(this)
         showHiddenBots = displayPreferences.getBoolean("showHiddenBots", false)
         showGroups = displayPreferences.getBoolean("showGroups", true)
+        developerMode = DeveloperModeStore.load(this)
         desktopMode = displayPreferences.getBoolean("desktopMode", false)
         desktopSuggestionDismissed = displayPreferences.getBoolean("desktopSuggestionDismissed", false)
         connection = try {
@@ -216,6 +221,8 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightStatusBars = !darkTheme
                 controller.isAppearanceLightNavigationBars = !darkTheme
             }
+            val activeThreadId = chats.firstOrNull { it.key == activeChatKey }?.threadId
+            val activeDeveloperReasoning = activeThreadId?.let { developerReasoning[it] }.orEmpty()
             CompositionLocalProvider(
                 LocalAppLanguage provides appLanguage,
                 LocalKodBotDark provides darkTheme,
@@ -273,6 +280,9 @@ class MainActivity : ComponentActivity() {
                     onSaveServerAddress = ::saveServerAddress,
                     onShowHiddenBots = ::updateShowHiddenBots,
                     onShowGroups = ::updateShowGroups,
+                    developerMode = developerMode,
+                    developerReasoning = activeDeveloperReasoning,
+                    onDeveloperModeChange = ::updateDeveloperMode,
                     onCreateBot = ::createBot,
                     onSend = ::send,
                     onSendNow = ::sendNow,
@@ -590,6 +600,12 @@ class MainActivity : ComponentActivity() {
     private fun updateShowGroups(show: Boolean) {
         showGroups = show
         displayPreferences.edit().putBoolean("showGroups", show).apply()
+    }
+
+    private fun updateDeveloperMode(enabled: Boolean) {
+        developerMode = enabled
+        if (!enabled) developerReasoning.clear()
+        DeveloperModeStore.save(this, enabled)
     }
 
     private fun selectModel(chat: ConversationRecord, engine: EngineRecord, model: ModelOptionRecord) {
@@ -1103,6 +1119,7 @@ class MainActivity : ComponentActivity() {
         chats = emptyList()
         activeChatKey = null
         pendingThreadId = null
+        developerReasoning.clear()
         pairingInvite = null
         activeTab = MobileTab.CHATS
         focusMessageId = null
@@ -1112,12 +1129,21 @@ class MainActivity : ComponentActivity() {
     private fun handleFrame(frame: JSONObject) {
         when (frame.optString("kind")) {
             "hello" -> if (!frame.optBoolean("resumed")) refreshFleet()
-            "message", "message.patch", "bot", "bot.deleted", "group", "group.deleted", "notify" -> refreshFleet()
+            "message" -> {
+                val message = frame.optJSONObject("message")
+                if (message?.optString("role") == "user") {
+                    val threadId = frame.optString("threadId")
+                    if (threadId.isNotBlank()) developerReasoning.remove(threadId)
+                }
+                refreshFleet()
+            }
+            "message.patch", "bot", "bot.deleted", "group", "group.deleted", "notify" -> refreshFleet()
             "routine", "routine.run", "routine.deleted", "job" -> {
                 planRevision += 1
                 activityRevision += 1
                 refreshActivityAttention()
             }
+            "runtime" -> handleRuntimeFrame(frame)
             "unauthorized" -> {
                 val wasSession = connection?.kind == "session"
                 CompanionStreamService.stop(this)
@@ -1126,12 +1152,32 @@ class MainActivity : ComponentActivity() {
                 chats = emptyList()
                 activeChatKey = null
                 pendingThreadId = null
+                developerReasoning.clear()
                 actionError = if (wasSession) {
                     "Your session expired. Sign in again."
                 } else {
                     "This phone was unpaired on the computer. Pair it again in KodBot Settings → Companion."
                 }
             }
+        }
+    }
+
+    private fun handleRuntimeFrame(frame: JSONObject) {
+        val event = frame.optJSONObject("event") ?: return
+        val threadId = event.optString("threadId")
+        if (threadId.isBlank()) return
+        when (event.optString("type")) {
+            "content.delta" -> {
+                if (!developerMode) return
+                if (event.optString("streamKind") != "reasoning_text") return
+                val delta = event.optString("delta")
+                if (delta.isEmpty()) return
+                developerReasoning[threadId] = appendDeveloperReasoning(
+                    developerReasoning[threadId].orEmpty(),
+                    delta,
+                )
+            }
+            "turn.completed", "runtime.error" -> developerReasoning.remove(threadId)
         }
     }
 }
@@ -1154,6 +1200,9 @@ private fun KodBotScreen(
     planRefreshTick: Int,
     activityRefreshTick: Int,
     activityAttention: Int,
+    developerMode: Boolean,
+    developerReasoning: String,
+    onDeveloperModeChange: (Boolean) -> Unit,
     desktopMode: Boolean,
     desktopTarget: DesktopMode.DesktopTarget?,
     desktopSuggestionDismissed: Boolean,
@@ -1278,6 +1327,8 @@ private fun KodBotScreen(
                         connection = activeConnection,
                         engines = engines,
                         visibleBotCount = chats.count { it.kind == "bot" && !it.hidden },
+                        developerMode = developerMode,
+                        developerReasoning = developerReasoning,
                         compact = compact,
                         loading = loading,
                         focusMessageId = focusMessageId,
@@ -1326,6 +1377,8 @@ private fun KodBotScreen(
                         onLanguageChange = onLanguageChange,
                         theme = theme,
                         onThemeChange = onThemeChange,
+                        developerMode = developerMode,
+                        onDeveloperModeChange = onDeveloperModeChange,
                         onCreateTeam = onCreateTeam,
                         onJoinTeam = onJoinTeam,
                         onLeaveTeam = onLeaveTeam,
@@ -1876,6 +1929,8 @@ private fun ChatScreen(
     connection: CompanionConnection,
     engines: List<EngineRecord>,
     visibleBotCount: Int,
+    developerMode: Boolean,
+    developerReasoning: String,
     compact: Boolean = true,
     loading: Boolean,
     focusMessageId: String? = null,
@@ -1986,8 +2041,11 @@ private fun ChatScreen(
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { acceptPicked(it) }
     val language = LocalAppLanguage.current
     val listState = rememberLazyListState()
-    val timelineRows = remember(chat.messages, language, chat.busy) {
-        chatTimelineRows(chat.messages, language, chat.busy)
+    val visibleMessages = remember(chat.messages, developerMode) {
+        chat.messages.filter { shouldShowActivityMessage(it, developerMode) }
+    }
+    val timelineRows = remember(visibleMessages, language, chat.busy) {
+        chatTimelineRows(visibleMessages, language, chat.busy)
     }
     var highlightedMessageId by remember(chat.key) { mutableStateOf<String?>(null) }
     val targetFocusId = focusMessageId ?: localFocusMessageId
@@ -2003,6 +2061,12 @@ private fun ChatScreen(
     LaunchedEffect(lastTimelineKey, chat.busy) {
         if (targetFocusId == null && timelineRows.isNotEmpty()) {
             listState.animateScrollToItem(timelineRows.lastIndex)
+        }
+    }
+    val hasDeveloperReasoning = developerMode && chat.busy && developerReasoning.isNotBlank()
+    LaunchedEffect(hasDeveloperReasoning) {
+        if (hasDeveloperReasoning && targetFocusId == null) {
+            runCatching { listState.animateScrollToItem(timelineRows.size) }
         }
     }
     LaunchedEffect(targetFocusId, targetFocusIndex, timelineRows.size) {
@@ -2410,6 +2474,12 @@ private fun ChatScreen(
                 }
             }
         }
+        if (developerMode && chat.kind == "bot") {
+            val currentTask = remember(chat.tasks, chat.threadId) {
+                chat.tasks.firstOrNull { it.threadId == chat.threadId }
+            }
+            DeveloperUsageStrip(usage = currentTask?.usage, cwd = currentTask?.cwd)
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
@@ -2437,6 +2507,7 @@ private fun ChatScreen(
                         message = row.message,
                         connection = connection,
                         busy = chat.busy,
+                        developerMode = developerMode,
                         highlighted = row.message.id == highlightedMessageId,
                         onSendNow = { done -> onSendNow(chat, row.message, done) },
                         onRespond = { card, answer -> onRespond(chat, card, answer) },
@@ -2444,6 +2515,11 @@ private fun ChatScreen(
                         onOpenPage = { pageViewer = it },
                     )
                     ChatTimelineRow.Working -> WorkingBubble(group = chat.kind == "group")
+                }
+            }
+            if (hasDeveloperReasoning) {
+                item(key = "developer-thinking") {
+                    DeveloperReasoningCard(developerReasoning)
                 }
             }
         }
@@ -2707,6 +2783,7 @@ private fun ChatScreen(
     if (inChatSearchOpen) {
         ChatSearchDialog(
             chat = chat,
+            developerMode = developerMode,
             onClose = { inChatSearchOpen = false },
             onOpenMessage = { messageId ->
                 inChatSearchOpen = false
@@ -3136,12 +3213,16 @@ private fun BotProfileDialog(
 @Composable
 private fun ChatSearchDialog(
     chat: ConversationRecord,
+    developerMode: Boolean,
     onClose: () -> Unit,
     onOpenMessage: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val trimmed = query.trim()
-    val results = remember(chat.messages, trimmed) { searchChatMessages(chat.messages, trimmed) }
+    val visibleMessages = remember(chat.messages, developerMode) {
+        chat.messages.filter { shouldShowActivityMessage(it, developerMode) }
+    }
+    val results = remember(visibleMessages, trimmed) { searchChatMessages(visibleMessages, trimmed) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -3700,6 +3781,216 @@ private fun WorkingDots(
 }
 
 @Composable
+private fun ActivityMessageRow(message: TranscriptMessage, busy: Boolean, developerMode: Boolean) {
+    val raw = message.toolName.ifBlank { message.text.ifBlank { "Working" } }
+    if (raw.startsWith("error:")) {
+        val text = raw.removePrefix("error:").trim().ifBlank { raw }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = kbErrorSurface(),
+            border = BorderStroke(1.dp, kbErrorAccent().copy(alpha = 0.3f)),
+        ) {
+            Text(
+                text,
+                color = kbErrorOnSurface(),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            )
+        }
+        return
+    }
+    if (!developerMode) {
+        Text(
+            "⚒ " + tr(raw),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        return
+    }
+    val failed = message.toolOk == false
+    val running = message.toolOk == null && busy
+    val tone = when {
+        failed -> kbErrorAccent()
+        running -> kbInfoAccent()
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                when {
+                    running -> CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.5.dp,
+                        color = kbInfoAccent(),
+                    )
+                    failed -> Icon(
+                        Icons.Filled.Close,
+                        contentDescription = null,
+                        tint = kbErrorAccent(),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    else -> Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                SelectionContainer {
+                    Text(
+                        raw,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = if (failed) kbErrorAccent() else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    when {
+                        running -> tr("Running")
+                        failed -> tr("Failed")
+                        else -> tr("Done")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tone,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperUsageStrip(usage: TaskUsageRecord?, cwd: String?) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    tr("Developer mode"),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (usage != null && (usage.turns > 0 || usage.totalTokens > 0)) {
+                        tr("Tokens") + " " + formatTokenCount(usage.totalTokens) +
+                            " · " + tr("Turns") + " " + usage.turns
+                    } else {
+                        tr("No token usage yet")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (usage != null && (usage.turns > 0 || usage.totalTokens > 0)) {
+                Text(
+                    tr("Input tokens") + " " + formatTokenCount(usage.input) +
+                        " · " + tr("Output tokens") + " " + formatTokenCount(usage.output) +
+                        " · " + tr("Cost") + " " + formatUsageCost(usage.costUsd),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                usage.route?.let { route ->
+                    val routeParts = listOf(route.skill, route.model, route.instanceId)
+                        .filter(String::isNotBlank)
+                        .distinct()
+                    if (routeParts.isNotEmpty()) {
+                        Text(
+                            tr("Route") + ": " + routeParts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (!cwd.isNullOrBlank()) {
+                Text(
+                    tr("Working folder") + ": " + cwd,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperReasoningCard(text: String) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(text, scroll.maxValue) {
+        scroll.scrollTo(scroll.maxValue)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, kbInfoAccent().copy(alpha = 0.28f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    strokeWidth = 1.5.dp,
+                    color = kbInfoAccent(),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    tr("Thought process"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = kbInfoAccent(),
+                )
+            }
+            Spacer(Modifier.size(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(scroll),
+            ) {
+                SelectionContainer {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChatDateSeparator(label: String) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -3723,6 +4014,7 @@ private fun MessageItem(
     message: TranscriptMessage,
     connection: CompanionConnection,
     busy: Boolean,
+    developerMode: Boolean = false,
     highlighted: Boolean = false,
     onSendNow: ((Boolean) -> Unit) -> Unit,
     onRespond: (ApprovalCard, String) -> Unit,
@@ -3732,11 +4024,7 @@ private fun MessageItem(
     when {
         message.page != null -> PageMessageCard(message.page, onOpenPage)
         message.kind == "options" && message.card != null -> ApprovalItem(message.card, onRespond)
-        message.kind == "activity" -> Text("⚒ " + tr(message.toolName.ifBlank { message.text.ifBlank { "Working" } }),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(start = 4.dp),
-        )
+        message.kind == "activity" -> ActivityMessageRow(message, busy, developerMode)
         message.text.isNotBlank() -> {
             // Product lists arrive as a fenced JSON block. On the phone they
             // become tappable merchant cards; the fence itself must not leak

@@ -221,6 +221,14 @@ val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         keywords = listOf("dark", "light", "system", "appearance", "тъмна", "светла", "системна", "тема"),
     ),
     SettingsSearchEntry(
+        id = "developer",
+        page = SettingsPage.PREFERENCES,
+        titleKey = "Developer mode",
+        subtitleKey = "Show token usage, thinking, and raw tool commands in chat.",
+        sectionKey = "Basics",
+        keywords = listOf("tokens", "thinking", "reasoning", "commands", "terminal", "shell", "debug", "токени", "мисли", "команди", "терминал"),
+    ),
+    SettingsSearchEntry(
         id = "notifications",
         page = SettingsPage.NOTIFICATIONS,
         titleKey = "Notifications",

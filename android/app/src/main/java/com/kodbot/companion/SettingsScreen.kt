@@ -91,6 +91,8 @@ fun SettingsScreen(
     engines: List<EngineRecord>,
     theme: AppTheme,
     onThemeChange: (AppTheme) -> Unit,
+    developerMode: Boolean,
+    onDeveloperModeChange: (Boolean) -> Unit,
     showHiddenBots: Boolean,
     showGroups: Boolean,
     desktopMode: Boolean,
@@ -301,12 +303,14 @@ fun SettingsScreen(
                 SettingsPage.PREFERENCES -> PreferencesSettingsPage(
                     language = language,
                     theme = theme,
+                    developerMode = developerMode,
                     desktopMode = desktopMode,
                     showHiddenBots = showHiddenBots,
                     showGroups = showGroups,
                     busy = busy,
                     onLanguageChange = onLanguageChange,
                     onThemeChange = onThemeChange,
+                    onDeveloperModeChange = onDeveloperModeChange,
                     onDesktopModeChange = onDesktopModeChange,
                     onShowHiddenBots = onShowHiddenBots,
                     onShowGroups = onShowGroups,
@@ -1001,12 +1005,14 @@ private fun ConnectionSettingsPage(
 private fun PreferencesSettingsPage(
     language: AppLanguage,
     theme: AppTheme,
+    developerMode: Boolean,
     desktopMode: Boolean,
     showHiddenBots: Boolean,
     showGroups: Boolean,
     busy: Boolean,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (AppTheme) -> Unit,
+    onDeveloperModeChange: (Boolean) -> Unit,
     onDesktopModeChange: (Boolean) -> Unit,
     onShowHiddenBots: (Boolean) -> Unit,
     onShowGroups: (Boolean) -> Unit,
@@ -1037,6 +1043,15 @@ private fun PreferencesSettingsPage(
                 options = AppTheme.entries.map { tr(it.label) to (theme == it) },
                 enabled = true,
                 onSelect = { index -> onThemeChange(AppTheme.entries[index]) },
+            )
+        }
+
+        SettingsSectionCard(title = tr("Interface")) {
+            SettingSwitch(
+                title = "Developer mode",
+                subtitle = "Show token usage, thinking, and raw tool commands in chat.",
+                checked = developerMode,
+                onCheckedChange = onDeveloperModeChange,
             )
         }
 

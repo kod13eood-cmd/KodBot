@@ -115,6 +115,45 @@ class CompanionStreamService : Service() {
         when (frame.optString("kind")) {
             "message", "message.patch", "bot", "bot.deleted", "group", "group.deleted", "notify" ->
                 CompanionSignals.publish(frame)
+            "runtime" -> publishRuntimeFrame(frame)
+        }
+    }
+
+    /** Forward only the ephemeral frames needed for developer mode: the
+     * model's reasoning deltas and the turn boundary that clears them. The
+     * full runtime event can include a bulky raw protocol payload. */
+    private fun publishRuntimeFrame(frame: JSONObject) {
+        val event = frame.optJSONObject("event") ?: return
+        val threadId = event.optString("threadId")
+        if (threadId.isBlank()) return
+        when (event.optString("type")) {
+            "content.delta" -> {
+                if (event.optString("streamKind") != "reasoning_text") return
+                val delta = event.optString("delta")
+                if (delta.isEmpty()) return
+                val small = JSONObject()
+                    .put("kind", "runtime")
+                    .put(
+                        "event",
+                        JSONObject()
+                            .put("type", "content.delta")
+                            .put("streamKind", "reasoning_text")
+                            .put("threadId", threadId)
+                            .put("delta", delta),
+                    )
+                CompanionSignals.publish(small)
+            }
+            "turn.completed", "runtime.error" -> {
+                val small = JSONObject()
+                    .put("kind", "runtime")
+                    .put(
+                        "event",
+                        JSONObject()
+                            .put("type", event.optString("type"))
+                            .put("threadId", threadId),
+                    )
+                CompanionSignals.publish(small)
+            }
         }
     }
 

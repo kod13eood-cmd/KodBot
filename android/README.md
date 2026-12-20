@@ -61,6 +61,12 @@ approval flow. The phone does not receive a general shell endpoint.
   on the bot's tasks, and opening a chat clears them.
 - `products` blocks in replies render as tappable merchant cards. **Buy now**
   opens the merchant page; the phone never claims a checkout happened.
+- **Developer mode:** Settings → Preferences has a persisted **Developer mode**
+  switch. When on, chats show this task's token totals (input/output, turns,
+  cost, Auto route), working folder, the live reasoning stream from the SSE
+  runtime events, and raw tool/shell commands as monospace running/ok/failed
+  chips. Raw tool calls are hidden in the default calm view (handoffs and
+  errors remain visible), matching the desktop.
 - **Bot menu:** the 3-dot menu in every bot chat keeps **Tasks**, **Pages** and
   **Search in chat**, and adds the desktop bot actions: **Pin / Unpin**,
   **Make / Remove Chief of Staff**, **Create team / Leave team**, **Mark as

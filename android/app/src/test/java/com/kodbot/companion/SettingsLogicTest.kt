@@ -107,6 +107,10 @@ class SettingsLogicTest {
         assertTrue(usage.any { it.page == SettingsPage.USAGE && it.id == "monthly" })
         val voice = searchSettings("микрофон", AppLanguage.BG)
         assertTrue(voice.any { it.page == SettingsPage.VOICE })
+        val developer = searchSettings("developer")
+        assertTrue(developer.any { it.page == SettingsPage.PREFERENCES && it.id == "developer" })
+        val terminal = searchSettings("терминал", AppLanguage.BG)
+        assertTrue(terminal.any { it.id == "developer" })
         assertTrue(searchSettings("zzzz-no-match").isEmpty())
     }
 
