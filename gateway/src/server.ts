@@ -5,7 +5,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { connect } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
 
 import { AuthError, AuthService, type PublicUser } from "./auth.ts";
 import type { GatewayConfig } from "./config.ts";
@@ -212,7 +214,7 @@ async function sharedHarnessCall(
 }
 
 export function createGatewayServer({ config, store, auth, harnesses, serveStatic = true }: GatewayDeps): Server {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const method = req.method ?? "GET";
     const host = req.headers.host;
     if (!allowedHost(config, host)) {
@@ -693,6 +695,113 @@ export function createGatewayServer({ config, store, auth, harnesses, serveStati
       return redirect(res, `/login?error=${encodeURIComponent(message)}&mode=${mode}&lang=${lang}`);
     }
   });
+
+  // Native WebSocket upgrades cannot ride the HTTP request proxy: Node's HTTP
+  // client would drop `Connection: Upgrade`, leaving the browser with an
+  // unusable 101 while the upstream has already opened a connection. Tunnel
+  // the authenticated Local VM viewer upgrade over raw loopback TCP instead.
+  server.on("upgrade", (req, socket, head) => {
+    // Node's HTTP upgrade sockets can stay half-open; close both directions
+    // when either peer finishes so rejected and proxied tunnels never leak.
+    socket.on("error", () => socket.destroy());
+    socket.on("end", () => socket.destroy());
+    if (!allowedHost(config, req.headers.host)) {
+      rejectUpgrade(socket, 403, "forbidden host");
+      return;
+    }
+    if (!allowedOrigin(config, typeof req.headers.origin === "string" ? req.headers.origin : undefined)) {
+      rejectUpgrade(socket, 403, "forbidden origin");
+      return;
+    }
+    const url = new URL(req.url ?? "/", config.publicOrigin);
+    if (req.method !== "GET" || !url.pathname.startsWith("/api/local-computer/viewer/")) {
+      rejectUpgrade(socket, 404, "not found");
+      return;
+    }
+    if (!harnesses) {
+      rejectUpgrade(socket, 503, "tenant harness proxy is not available yet");
+      return;
+    }
+    const current = auth.session(sessionToken(req));
+    if (!current) {
+      rejectUpgrade(socket, 401, "not signed in");
+      return;
+    }
+    const owner = auth.userById(current.user.id);
+    if (!owner) {
+      rejectUpgrade(socket, 401, "account is unavailable");
+      return;
+    }
+    socket.on("error", () => socket.destroy());
+    void harnesses
+      .ensure(owner)
+      .then((harness) => {
+        if (socket.destroyed) return;
+        proxyUpgradeToHarness(req, socket, head, harness.port);
+      })
+      .catch((error) => {
+        rejectUpgrade(socket, 502, `tenant harness unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      });
+  });
+
+  return server;
+}
+
+const UPGRADE_STATUS: Record<number, string> = {
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+};
+
+function rejectUpgrade(socket: Duplex, status: number, error: string): void {
+  if (socket.destroyed) return;
+  const body = JSON.stringify({ error });
+  socket.end(
+    `HTTP/1.1 ${status} ${UPGRADE_STATUS[status] ?? "Error"}\r\n` +
+      "content-type: application/json; charset=utf-8\r\n" +
+      "cache-control: no-store\r\n" +
+      `content-length: ${Buffer.byteLength(body)}\r\n` +
+      "connection: close\r\n\r\n" +
+      body,
+  );
+}
+
+/** Raw HTTP Upgrade tunnel to a tenant harness. Host is rewritten to the
+ * loopback authority the harness expects, and gateway credentials/origin are
+ * stripped exactly like the HTTP proxy — the harness trusts its loopback
+ * listener and applies its own Host/origin gate. */
+function proxyUpgradeToHarness(req: IncomingMessage, client: Duplex, head: Buffer, port: number): void {
+  const upstream = connect(port, "127.0.0.1", () => {
+    const lines = [`GET ${req.url ?? "/"} HTTP/1.1`];
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (value === undefined) continue;
+      const key = name.toLowerCase();
+      if (
+        key === "host" ||
+        key === "cookie" ||
+        key === "authorization" ||
+        key === "origin" ||
+        key === "referer" ||
+        key === "x-forwarded-for" ||
+        key === "x-forwarded-proto"
+      ) {
+        continue;
+      }
+      for (const entry of Array.isArray(value) ? value : [value]) lines.push(`${name}: ${entry}`);
+    }
+    lines.push(`host: 127.0.0.1:${port}`);
+    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+    if (head.length) upstream.write(head);
+    client.pipe(upstream).pipe(client);
+  });
+  upstream.on("error", () => client.destroy());
+  upstream.on("close", () => client.destroy());
+  upstream.on("end", () => client.destroy());
+  client.on("error", () => upstream.destroy());
+  client.on("close", () => upstream.destroy());
+  client.on("end", () => upstream.destroy());
 }
 
 function serveStaticFile(res: ServerResponse, root: string, path: string): void {

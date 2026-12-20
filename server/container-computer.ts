@@ -157,6 +157,44 @@ RUN printf '%s\\n' \\
       'stderr_logfile=/var/log/supervisor/cua-driver.error.log' \\
       'priority=30' \\
       >> /etc/supervisor/supervisord.conf
+# The noVNC proxy inside the container always appears to VNC as 127.0.0.1.
+# TigerVNC's default blacklist locks that single loopback address out after
+# a few aborted/unauthenticated connection attempts, breaking the viewer for
+# everyone until the timeout expires. The harness already gates the viewer
+# with its own host/origin checks and the VNC password, so keep the blacklist
+# off inside the single-tenant desktop container.
+RUN printf '%s\\n' \\
+      '#!/bin/bash' \\
+      'set -euo pipefail' \\
+      '' \\
+      'rm -f /tmp/.X1-lock /tmp/.X11-unix/X1' \\
+      '' \\
+      'security_args=(-SecurityTypes None --I-KNOW-THIS-IS-INSECURE)' \\
+      'if [[ -n "\${VNC_PW:-}" ]]; then' \\
+      '  mkdir -p /home/cua/.vnc' \\
+      '  printf "%s\\n" "$VNC_PW" | vncpasswd -f > /home/cua/.vnc/passwd' \\
+      '  chmod 0600 /home/cua/.vnc/passwd' \\
+      '  security_args=(-SecurityTypes VncAuth -rfbauth /home/cua/.vnc/passwd)' \\
+      '  unset VNC_PW' \\
+      'fi' \\
+      '' \\
+      'vncserver :1 \\' \\
+      '  -geometry "\${VNC_RESOLUTION:-1280x900}" \\' \\
+      '  -depth "\${VNC_COL_DEPTH:-24}" \\' \\
+      '  -rfbport "\${VNC_PORT:-5901}" \\' \\
+      '  -localhost no \\' \\
+      '  -UseBlacklist=0 \\' \\
+      '  "\${security_args[@]}" \\' \\
+      '  -AlwaysShared \\' \\
+      '  -AcceptPointerEvents \\' \\
+      '  -AcceptKeyEvents \\' \\
+      '  -AcceptCutText \\' \\
+      '  -SendCutText \\' \\
+      '  -xstartup /usr/local/bin/xstartup.sh' \\
+      '' \\
+      'exec tail -F /home/cua/.vnc/*.log' \\
+      > /usr/local/bin/start-vnc.sh \\
+    && chmod 0755 /usr/local/bin/start-vnc.sh
 LABEL ${MANAGED_LABEL}="1" \\
       ${DRIVER_LABEL}="${CUA_DRIVER_VERSION}" \\
       ${BASE_IMAGE_LABEL}="${BASE_IMAGE_DIGEST}" \\

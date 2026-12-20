@@ -421,6 +421,8 @@ describe("Cua integration", () => {
     expect(dockerfile).toContain("migrate_profile google-chrome");
     expect(dockerfile).toContain("migrate_profile chromium");
     expect(dockerfile).toContain("SingletonLock");
+    expect(dockerfile).toContain("/usr/local/bin/start-vnc.sh");
+    expect(dockerfile).toContain("-UseBlacklist=0");
     expect(dockerfile).toContain(`${IMAGE_LAYER_LABEL}="${IMAGE_LAYER_VERSION}"`);
     expect(dockerfile).toContain("did not become ready within 45 seconds");
     expect(dockerfile).not.toContain("while ! DISPLAY=:1 xset q");
