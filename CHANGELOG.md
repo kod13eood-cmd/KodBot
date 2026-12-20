@@ -2,6 +2,14 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-20 — 0.1.72
+
+- **Emergency stop:** pressing **Stop** a second time within 5 seconds while a bot is still working now force-kills the running turn immediately — the engine process tree (CLI, shell commands and child tools) is killed instead of waiting for cooperative cancellation, and messages queued behind the stopped turn no longer auto-start a replacement turn. The first press remains the gentle cancel with a grace period.
+- **Stop reaches the turn that is actually running:** interrupting a bot now sweeps every active task thread, busy room and detached routine task, not only the currently selected task — switching tasks while a bot works no longer makes Stop miss the live turn.
+- **Runaway-turn ceiling:** a turn that keeps emitting tool events is now stopped after 30 minutes of active work (waiting on your approval doesn't count), and OpenCode tool chips show the real command/path/URL from ACP updates so repeated calls are visible and flagged (“Same call repeated …”) instead of bare tool names.
+- **Gateway host matching:** the multi-user gateway compares allowed hosts by hostname regardless of port, so the same host with or without `:8780` (reverse proxy, generated links) no longer returns `403 forbidden host`.
+- Android stays at **0.1.32 (versionCode 33)** — no native changes; the Stop improvements apply through the same endpoint.
+
 ## 2026-12-20 — 0.1.71
 
 - **Android 0.1.32 (versionCode 33):** the bot 3-dot menu now has the desktop bot actions alongside the existing **Tasks**, **Pages** and **Search in chat**: **Pin / Unpin**, **Make / Remove Chief of Staff** (disabled when the engine cannot coordinate), **Create team / Leave team**, **Mark as Unread**, **Edit Profile** (name, title, description, role, color, shape), **Duplicate**, **Copy conversation ID**, **Archive**, and **Delete** with a confirmation dialog.
