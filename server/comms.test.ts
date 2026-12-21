@@ -10,7 +10,7 @@
 // turned it into `node <script>` on Windows too, so the e2e half now runs
 // everywhere alongside the mention-resolution units.
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -934,24 +934,43 @@ describe("comms e2e (fake ACP fleet)", () => {
       const member = (await api("POST", "/api/bots")).body.bot;
       await api("PATCH", `/api/bots/${member.id}`, {
         name: "Team Mate",
-        modelSelection: { instanceId: "grok", model: "fake-model" },
+        modelSelection: { instanceId: "gated", model: "fake-model" },
       });
       const team = await api("POST", "/api/teams", { name: "Room Team", creatorBotId: leader.id });
       expect(team.status).toBe(201);
       expect(team.body.group?.id).toBeTruthy();
       await api("POST", `/api/teams/${team.body.team.id}/members`, { botId: member.id });
 
+      // Hold a direct turn on the member open so the team-room mention must
+      // wait for the busy teammate instead of being silently skipped.
+      rmSync(gateFile, { force: true });
+      expect((await api("POST", `/api/bots/${member.id}/messages`, { text: "member busy work" })).status).toBe(202);
+      const busyDeadline = Date.now() + 10_000;
+      while (!(await api("GET", "/api/bots")).body.bots.find((b: any) => b.id === member.id)?.busy) {
+        if (Date.now() > busyDeadline) throw new Error("team mate never became busy");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+
       expect((await api("POST", `/api/bots/${leader.id}/messages`, { text: "post to the team room" })).status).toBe(202);
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + 35_000;
       let room: any;
+      let waiting = false;
       for (;;) {
         const state = (await api("GET", "/api/bots")).body;
         room = state.groups.find((g: any) => g.id === team.body.group.id);
         const posted = room?.messages.some(
           (m: any) => m.from?.botId === leader.id && m.text === "@Team Mate hello team room",
         );
+        waiting ||= Boolean(
+          room?.messages.some(
+            (m: any) => m.kind === "activity" && m.tool?.name?.includes("Team Mate is busy — waiting"),
+          ),
+        );
+        if (posted && waiting && !existsSync(gateFile)) {
+          writeFileSync(gateFile, "open");
+        }
         const replied = room?.messages.some(
-          (m: any) => m.from?.botId === member.id && m.text?.includes("hello from fake acp"),
+          (m: any) => m.from?.botId === member.id && m.text?.includes("@Team Mate hello team room"),
         );
         const leaderBot = state.bots.find((b: any) => b.id === leader.id);
         const memberBot = state.bots.find((b: any) => b.id === member.id);
@@ -964,8 +983,9 @@ describe("comms e2e (fake ACP fleet)", () => {
         }
         await new Promise((r) => setTimeout(r, 200));
       }
+      expect(waiting).toBe(true);
       expect(room.messages.some((m: any) => m.from?.botId === leader.id && m.text === "@Team Mate hello team room")).toBe(true);
-      expect(room.messages.some((m: any) => m.from?.botId === member.id && m.text?.includes("hello from fake acp"))).toBe(true);
+      expect(room.messages.some((m: any) => m.from?.botId === member.id && m.text?.includes("@Team Mate hello team room"))).toBe(true);
     },
     45_000,
   );

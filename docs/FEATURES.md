@@ -298,6 +298,18 @@ bot knows which answer you mean even after the next turn has already started. A
 reply queued while the bot is busy keeps its quote and goes out with the queued
 prompt.
 
+### Forward a message to another bot — Live
+
+Hover a message and press the forward arrow. Pick another bot, optionally add a
+note, and the server copies the original message into that bot's chat as a
+forwarded user message, records who wrote it, switches to the target chat, and
+starts its turn (or queues behind the current turn when the target is busy).
+The forwarded message keeps the original text; the receiving bot gets an
+attribution preamble in its turn and transcript context, and the bubble shows
+a **Forwarded from @Name** header with the note. Any bot's message, including
+messages in rooms, can be forwarded; forwarding a bot's own message back to
+itself is refused.
+
 ### Flexible schedules — Live
 
 Automations can run once, daily at a chosen time, or **on an interval** — every
@@ -410,7 +422,8 @@ ungrouped bots; members can leave. The leader must transfer leadership before
 leaving.
 
 Open **Plus → Manage teams** to create teams, add/remove members, transfer
-leadership, rename, or open/create the optional team room. Each bot also has a
+leadership, rename, or open/create the team room (new teams created here or by
+a bot start with a shared room already). Each bot also has a
 **Team** card in **Bot settings**, showing its team/leader plus Join/Leave and
 Manage teams. A Chief of Staff who belongs to a team is shown inside that team
 section, not in a separate slot above it. New team imports
@@ -423,11 +436,23 @@ room/team/other bots, **Settings → Teams** can join, leave, create, and transf
 leadership, and each bot's Auto pool and model capability badges are available
 there too.
 
+A new team gets a shared **team room** automatically: the leader and members
+are in the room, the team creator can post there, and mentioning a teammate
+with `@Name` wakes that teammate in the room. Bots use `post_to_team` to post
+into the team room and `team_status` to see its room. A mentioned teammate who
+is busy in another conversation waits for that turn to finish (up to 15
+minutes) instead of being silently skipped.
+
 A team leader that fans work out with `delegate_bot` collects the replies in one
 follow-up turn after the last teammate finishes. The follow-up carries the
 replies into the leader's context and is not allowed to delegate again, so a
 team cannot accidentally recurse. The individual exchanges remain in their
-`A ⇄ B` channels, and the Activity view keeps each handoff's result.
+`A ⇄ B` channels, and the Activity view keeps each handoff's result. `ask_bot`
+waits up to 90 seconds for a busy peer before returning a busy note, and
+`delegate_bot` waits up to 15 minutes for a busy peer instead of cancelling the
+handoff. Prompted peer turns are told that their final reply is returned
+automatically, so they answer directly instead of trying to call a missing
+agents tool.
 
 ### KodBot Solo and KodBot Business — Live
 

@@ -2482,6 +2482,10 @@ const webhookIngressStatus = () => ({
 // teammates; those get one chained turn (hop 1), never deeper.
 const groupQueues = new Map<string, Promise<void>>();
 const MAX_GROUP_HOPS = 1;
+/** A mentioned teammate who is busy in another conversation gets queued
+ * behind that turn instead of being silently skipped. Bounded so one wedged
+ * bot cannot hold a room forever. */
+const ROOM_BUSY_WAIT_MS = Math.max(1_000, Number(process.env.OC_ROOM_BUSY_WAIT_MS) || 15 * 60_000);
 
 function serializeRoomContext(threadId: string, userName: string): string {
   return roomContext(store.messagesFor(threadId), userName);
@@ -2748,10 +2752,19 @@ async function runGroupMemberTurn(
     store.appendMessage(group.threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
-      tool: { name: `${bot.name} is busy in another conversation — skipped this round`, ok: false },
+      tool: { name: `${bot.name} is busy — waiting for the current turn to finish` },
     });
-    return true;
+    const availability = await waitForBotIdle(bot.id, ROOM_BUSY_WAIT_MS);
+    if (availability === "gone" || !store.bot(bot.id)) return false;
+    if (availability !== "idle" || store.bot(bot.id)?.busy) {
+      store.appendMessage(group.threadId, {
+        role: "bot",
+        kind: "activity",
+        from: { botId: bot.id, name: bot.name, color: bot.color },
+        tool: { name: `${bot.name} is still busy in another conversation — skipped this round`, ok: false },
+      });
+      return true;
+    }
   }
   const roomCapError = usageCapError({
     botId: bot.id,
