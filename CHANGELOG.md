@@ -2,6 +2,14 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-21 — 0.1.75
+
+- **Long team-room turns no longer die at 5 minutes:** a room turn now shares the normal 30-minute active-work ceiling (with the 20-minute silence watchdog), so a teammate running a multi-minute test suite or headless browser job finishes instead of being interrupted mid-run.
+- **Team-room replies come back to the sender:** when a bot posts into its team room and a mentioned teammate replies, the sender is automatically woken in its own chat with the reply (or failure), a link to the room, and the agents tools needed to send the next instruction or report the result. Automatic handoffs pause after 12 consecutive rounds until a human message resets the chain.
+- **`ask_bot` waits for real work:** the reply ceiling is now 20 minutes instead of 4, a longer-running peer returns a "still working" note instead of a fake timeout reply, and the agents MCP proxy no longer hits Node fetch's 5-minute headers timeout.
+- **Room queue resilience:** a message posted while an interrupted room turn is still settling waits for ownership to clear instead of being dropped as "not dispatched"; room prompts tell teammates replies are delivered automatically and to give a concrete result.
+- Android stays at **0.1.32 (versionCode 33)** — no native changes; the team collaboration fixes apply through the harness.
+
 ## 2026-12-21 — 0.1.74
 
 - **Forward a message to another bot:** hover a message and press the forward arrow, choose a bot, and optionally add a note. The server copies the original message into that bot's chat with attribution metadata, shows a **Forwarded from @Name** header, switches to the target chat, and starts its turn — or queues behind the current turn when the target is busy. Any bot or room message can be forwarded; a bot's own message cannot be forwarded back to itself.
