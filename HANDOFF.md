@@ -410,6 +410,33 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.76 (2026-12-21)
+
+- Desktop/harness 0.1.76; Android stays **0.1.32 / versionCode 33** (no native
+  changes).
+- **Readable room history:** the `list_rooms` and `read_room` agent tools
+  (backed by `/api/internal/rooms` and `/api/internal/room`) list every room and
+  `A ⇄ B` channel a bot belongs to and read recent messages from any of them,
+  with the team room as the default. This closes the live gap where Plum said
+  it could not read the group chat and Zuko could not recover Plum's detailed
+  reply after his 30-minute turn was stopped.
+- **Durable `ask_bot` replies:** completed replies are also appended to the
+  asker's transcript as attributed peer text carrying the exchange channel id,
+  and the tool response includes that channel reference; a timed-out ask
+  returns the channel too.
+- **Room member wake:** non-DM room batches now wake every non-speaking bot
+  member on its own thread with a durable stored room update, a room-linked
+  chip and agents tools (in addition to the sender reply handoff). Automatic
+  wakes stay capped at 12 rounds and reset on a human message.
+- Release assets built by workflow run 50810621904 (v0.1.76): Linux
+  AppImage/deb, Windows NSIS, Android 0.1.32 APK.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for all 26 bots to be idle and taking hot snapshot
+  `hot-20261221-152630` (known prune-glob exit 2 after writing the archive);
+  `/api/about` reports 0.1.76, 26 bots idle, 19 rooms and 10 teams, and the
+  internal room endpoints reject unauthenticated calls with 401.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.76>
+
 ### Release 0.1.75 (2026-12-21)
 
 - Desktop/harness 0.1.75; Android stays **0.1.32 / versionCode 33** (no native
