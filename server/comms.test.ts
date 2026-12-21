@@ -164,6 +164,13 @@ describe("comms e2e (fake ACP fleet)", () => {
             environment: { FAKE_ACP_MODE: "team-message-peer", FAKE_ACP_TEAM_COUNT_FILE: teamCountFile },
             config: { cli: FAKE_CLI, fullAuto: true },
           },
+          // reads its team room through the agents MCP tools (proves room
+          // history is readable and room-member wakes reach the full path).
+          roomReader: {
+            driver: "grokAgent",
+            environment: { FAKE_ACP_MODE: "room-reader", FAKE_ACP_ROOM_NAME: "Wake Room" },
+            config: { cli: FAKE_CLI, fullAuto: true },
+          },
         },
       }),
     );
@@ -256,6 +263,18 @@ describe("comms e2e (fake ACP fleet)", () => {
       expect(note).toBeTruthy();
       expect(note.comm?.groupId).toBeTruthy();
       expect(note.comm?.withName).toBe("Helper");
+
+      // the peer reply is also stored in A's transcript (durable across an
+      // interrupted turn), not only returned as a transient tool result
+      const savedReply = askerBot.messages.find(
+        (m: any) =>
+          m.role === "user" &&
+          m.kind === "text" &&
+          m.text?.includes("[Reply from @Helper via ask_bot"),
+      );
+      expect(savedReply).toBeTruthy();
+      expect(savedReply.text).toContain("hello from fake acp");
+      expect(savedReply.text).toContain(`[id: ${note.comm.groupId}]`);
 
       // the exchange is mirrored into that channel, attributed to each bot
       const state = (await api("GET", "/api/bots")).body;
@@ -1070,12 +1089,80 @@ describe("comms e2e (fake ACP fleet)", () => {
   }, 45_000);
 
   it(
+    "wakes non-speaking room members on a new room message and lets them read the room history",
+    async () => {
+      const leader = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${leader.id}`, {
+        name: "Reply Leader",
+        modelSelection: { instanceId: "grok", model: "fake-model" },
+      });
+      const member = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${member.id}`, {
+        name: "Room Reader",
+        modelSelection: { instanceId: "roomReader", model: "fake-model" },
+      });
+      const team = await api("POST", "/api/teams", { name: "Wake Room", creatorBotId: leader.id });
+      expect(team.status).toBe(201);
+      await api("POST", `/api/teams/${team.body.team.id}/members`, { botId: member.id });
+
+      // A human message goes to the default responder (the leader). The
+      // non-speaking member must be woken too, with a durable room update,
+      // and read_room must be able to fetch the room transcript through the
+      // agents MCP proxy.
+      expect(
+        (await api("POST", `/api/groups/${team.body.group.id}/messages`, { text: "hello room wake" })).status,
+      ).toBe(202);
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const state = (await api("GET", "/api/bots")).body;
+        const room = state.groups.find((g: any) => g.id === team.body.group.id);
+        const memberBot = state.bots.find((b: any) => b.id === member.id);
+        const leaderBot = state.bots.find((b: any) => b.id === leader.id);
+        const read = memberBot?.messages.find(
+          (m: any) => m.role === "bot" && m.kind === "text" && m.text?.includes("room-read:"),
+        );
+        const leaderReplied = room?.messages.some(
+          (m: any) => m.from?.botId === leader.id && m.text?.includes("hello from fake acp"),
+        );
+        if (read && leaderReplied && !memberBot?.busy && !leaderBot?.busy) {
+          expect(read.text).toContain("Room: Wake Room");
+          expect(read.text).toContain("hello room wake");
+          expect(read.text).toContain("hello from fake acp");
+          const update = memberBot.messages.find(
+            (m: any) =>
+              m.role === "user" &&
+              m.kind === "text" &&
+              m.text?.includes('New message in room "Wake Room"'),
+          );
+          expect(update).toBeTruthy();
+          expect(update.text).toContain("hello room wake");
+          expect(
+            memberBot.messages.some(
+              (m: any) =>
+                m.kind === "activity" &&
+                m.tool?.name === 'Room "Wake Room" — new message from @Reply Leader',
+            ),
+          ).toBe(true);
+          return;
+        }
+        if (Date.now() > deadline) {
+          throw new Error(
+            `non-speaking room member was not woken with readable history. member: ${JSON.stringify(memberBot?.messages.slice(-8))}\nleader: ${JSON.stringify(leaderBot?.messages.slice(-5))}\nroom: ${JSON.stringify(room?.messages.slice(-5))}\nstderr: ${stderr.slice(-2000)}`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    },
+    45_000,
+  );
+
+  it(
     "stops a room turn at the configured room ceiling instead of a fixed 5 minutes",
     async () => {
       const leader = (await api("POST", "/api/bots")).body.bot;
       await api("PATCH", `/api/bots/${leader.id}`, {
         name: "Timeout Leader",
-        modelSelection: { instanceId: "grok", model: "fake-model" },
+        modelSelection: { instanceId: "helperEmpty", model: "fake-model" },
       });
       const hanger = (await api("POST", "/api/bots")).body.bot;
       await api("PATCH", `/api/bots/${hanger.id}`, {

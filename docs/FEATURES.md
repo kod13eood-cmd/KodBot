@@ -443,10 +443,17 @@ into the team room and `team_status` to see its room. When a bot posts through
 `post_to_team`, the teammate's reply wakes the sender back in its own chat with
 the reply text (and any failure), so the bot continues the work without the
 user relaying messages; automatic handoffs pause after 12 consecutive rounds
-until a human message resets the chain. A mentioned teammate who is busy in
-another conversation waits for that turn to finish (up to 15 minutes) instead
-of being silently skipped. Room turns have the same 30-minute active-work
-ceiling as ordinary turns — a long test suite is not cut off at 5 minutes.
+until a human message resets the chain. Every other bot member that did not
+speak in a room batch is also woken on its own chat with the new room message
+(or a teammate's room-turn result), so room updates and finished jobs reach the
+whole team rather than only the mentioned bot. Bots can inspect their shared
+history with `list_rooms` and `read_room` (any room or `A ⇄ B` channel they
+belong to), and `ask_bot` replies are also stored in the asker's transcript so
+an interrupted turn does not lose what the peer answered. A mentioned teammate
+who is busy in another conversation waits for that turn to finish (up to 15
+minutes) instead of being silently skipped. Room turns have the same 30-minute
+active-work ceiling as ordinary turns — a long test suite is not cut off at 5
+minutes.
 
 A team leader that fans work out with `delegate_bot` collects the replies in one
 follow-up turn after the last teammate finishes. The follow-up carries the

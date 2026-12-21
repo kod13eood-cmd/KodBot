@@ -38,9 +38,28 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "list_rooms",
+    description:
+      "List the rooms and bot⇄bot channels you belong to (your team room, user rooms, and your A ⇄ B exchange channels), with ids, members and the latest message preview. Use read_room to read a room's history.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "read_room",
+    description:
+      "Read recent messages from a room or bot⇄bot channel you belong to. Pass room_id (from list_rooms or team_status) or name; omit both for your team room. Use this to check room history, catch up on messages you missed, or recover a peer reply after an interrupted turn.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room_id: { type: "string", description: "Room id from list_rooms or team_status." },
+        name: { type: "string", description: "Room name, for example the team room or an A ⇄ B channel." },
+        limit: { type: "number", description: "How many recent messages to return (default 30, max 200)." },
+      },
+    },
+  },
+  {
     name: "ask_bot",
     description:
-      "Send a message to another bot in this workspace and wait for its reply. Use it for a question or subtask; the target's final answer is returned to you as text. It waits while the target is busy and allows several minutes for real work to finish. For fire-and-forget handoffs use delegate_bot, or post_to_team for work visible in the shared team room.",
+      "Send a message to another bot in this workspace and wait for its reply. Use it for a question or subtask; the target's final answer is returned to you as text and the exchange is kept in your A ⇄ B channel (readable with read_room). It waits while the target is busy and allows several minutes for real work to finish. For fire-and-forget handoffs use delegate_bot, or post_to_team for work visible in the shared team room.",
     inputSchema: {
       type: "object",
       properties: {
@@ -53,7 +72,7 @@ const TOOLS = [
   {
     name: "post_to_team",
     description:
-      "Post a message into your team's shared room (creating the room if needed). Mention teammates with @Name to have them work and reply. The call returns once posted; their replies are delivered back to you automatically as a new turn in this chat, so keep the task moving instead of stopping or asking the user to relay messages. Use ask_bot or delegate_bot for direct one-to-one work.",
+      "Post a message into your team's shared room (creating the room if needed). Mention teammates with @Name to have them work and reply; every other team member is also woken to see the new message. Their replies are delivered back to you automatically as a new turn in this chat, so keep the task moving instead of stopping or asking the user to relay messages. Use ask_bot or delegate_bot for direct one-to-one work.",
     inputSchema: {
       type: "object",
       properties: {
@@ -200,6 +219,44 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
     });
     return { text: `Other bots you can message with ask_bot:\n${lines.join("\n")}` };
   }
+  if (name === "list_rooms") {
+    const r = await api(`/api/internal/rooms?self=${encodeURIComponent(BOT_ID)}`);
+    const rooms = (r.rooms as Array<Json>) ?? [];
+    if (!rooms.length) return { text: "You do not belong to any rooms or channels yet." };
+    const lines = rooms.map((room) => {
+      const kind =
+        room.kind === "team-room" ? "team room" : room.kind === "channel" ? "bot channel" : "room";
+      const members = ((room.members as Array<Json>) ?? []).map((m) => String(m.name)).join(", ");
+      const last = room.lastMessage as Json | null | undefined;
+      const preview = last ? ` — last ${String(last.from)}: ${String(last.text)}` : "";
+      return `- ${String(room.name)} [id: ${String(room.id)}] (${kind}; members: ${members})${preview}`;
+    });
+    return { text: `Rooms and channels you belong to:\n${lines.join("\n")}` };
+  }
+  if (name === "read_room") {
+    const params = new URLSearchParams({ self: BOT_ID });
+    const roomId = String(args.room_id ?? "").trim();
+    const roomName = String(args.name ?? "").trim();
+    if (roomId) params.set("id", roomId);
+    else if (roomName) params.set("name", roomName);
+    const limit = Number(args.limit ?? 0);
+    if (Number.isFinite(limit) && limit > 0) params.set("limit", String(Math.min(200, Math.trunc(limit))));
+    const r = await api(`/api/internal/room?${params.toString()}`);
+    const room = r.room as Json;
+    const messages = (r.messages as Array<Json>) ?? [];
+    const members = ((room.members as Array<Json>) ?? []).map((m) => String(m.name)).join(", ");
+    const kind =
+      room.kind === "team-room" ? `team room${room.team ? ` ${String(room.team)}` : ""}` : room.kind === "channel" ? "bot exchange channel" : "room";
+    const header = `Room: ${String(room.name)} [id: ${String(room.id)}] (${kind})\nMembers: ${members}\nShowing ${messages.length} of ${String(r.total ?? messages.length)} messages`;
+    if (!messages.length) return { text: `${header}\n\n(no messages yet)` };
+    const lines = messages.map((m) => {
+      const at = typeof m.at === "number" ? new Date(m.at).toISOString().slice(11, 16) : "??:??";
+      const text = String(m.text ?? "");
+      const clipped = text.length > 6000 ? `${text.slice(0, 5999)}…` : text;
+      return `[${at} UTC] ${String(m.from)}: ${clipped}`;
+    });
+    return { text: `${header}\n\n${lines.join("\n\n")}` };
+  }
   if (name === "ask_bot") {
     const toBotId = String(args.bot_id ?? "").trim();
     const message = String(args.message ?? "").trim();
@@ -218,7 +275,11 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
       };
     }
     if (r.error) return { text: `Couldn't reach that bot: ${r.error}`, isError: true };
-    return { text: `${r.botName ?? "Bot"} replied:\n${r.text ?? "(no reply)"}` };
+    const channel = r.channel as Json | undefined;
+    const historyNote = channel?.id
+      ? `\n\n[Exchange kept in room "${String(channel.name)}" [id: ${String(channel.id)}]; use read_room to review it later.]`
+      : "";
+    return { text: `${r.botName ?? "Bot"} replied:\n${r.text ?? "(no reply)"}${historyNote}` };
   }
   if (name === "post_to_team") {
     const message = String(args.message ?? "").trim();
@@ -231,8 +292,9 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
     const replies = Number(r.repliesQueued ?? 0);
     const note = typeof r.note === "string" && r.note ? ` ${r.note}` : "";
     const fallback = replies ? " Teammates were notified in the room." : "";
+    const roomId = room?.id ? ` [id: ${String(room.id)}]` : "";
     return {
-      text: `Posted to team room "${String(room?.name ?? "team")}".${note || fallback}`,
+      text: `Posted to team room "${String(room?.name ?? "team")}"${roomId}.${note || fallback}`,
     };
   }
   if (name === "team_status") {

@@ -22,6 +22,7 @@ let lastDelegateBody: any = null;
 let delegateResponse: unknown = { queued: true, message: "Delegation queued." };
 let lastTeamMessageBody: any = null;
 let teamMessageResponse: unknown = { room: { id: "room-1", name: "SEO" }, repliesQueued: 1 };
+let lastRoomQuery: string | null = null;
 
 let child: ChildProcess;
 const pending = new Map<number, (msg: any) => void>();
@@ -60,6 +61,59 @@ beforeAll(async () => {
           ],
         },
       }));
+    }
+    if (req.method === "GET" && req.url?.startsWith("/api/internal/rooms")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          rooms: [
+            {
+              id: "room-1",
+              name: "SEO",
+              kind: "team-room",
+              team: "SEO",
+              members: [
+                { id: "bot-asker", name: "Asker" },
+                { id: "bot-helper", name: "Helper" },
+              ],
+              lastMessage: { from: "Helper", text: "hello room" },
+            },
+            {
+              id: "dm-1",
+              name: "Asker ⇄ Helper",
+              kind: "channel",
+              members: [
+                { id: "bot-asker", name: "Asker" },
+                { id: "bot-helper", name: "Helper" },
+              ],
+              lastMessage: null,
+            },
+          ],
+        }),
+      );
+    }
+    if (req.method === "GET" && req.url?.startsWith("/api/internal/room")) {
+      lastRoomQuery = req.url;
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          room: {
+            id: "room-1",
+            name: "SEO",
+            kind: "team-room",
+            team: "SEO",
+            members: [
+              { id: "bot-asker", name: "Asker" },
+              { id: "bot-helper", name: "Helper" },
+            ],
+          },
+          total: 2,
+          messages: [
+            { id: "m1", at: 1797852000000, role: "bot", from: "Helper", botId: "bot-helper", text: "hello room" },
+            { id: "m2", at: 1797852060000, role: "user", from: "Deso", text: "next step" },
+          ],
+        }),
+      );
     }
     if (req.method === "GET" && req.url?.startsWith("/api/internal/agents")) {
       res.writeHead(200, { "content-type": "application/json" });
@@ -143,6 +197,8 @@ describe("agents-proxy MCP surface", () => {
     const list = await rpc("tools/list");
     expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual([
       "list_bots",
+      "list_rooms",
+      "read_room",
       "ask_bot",
       "post_to_team",
       "team_status",
@@ -153,6 +209,28 @@ describe("agents-proxy MCP surface", () => {
       "leave_team",
       "delegate_bot",
     ]);
+  });
+
+  it("list_rooms renders member rooms and channels with previews", async () => {
+    const res = await callTool("list_rooms", {});
+    const text = res.result.content[0].text;
+    expect(text).toContain('SEO [id: room-1]');
+    expect(text).toContain("team room");
+    expect(text).toContain("Asker ⇄ Helper [id: dm-1]");
+    expect(text).toContain("last Helper: hello room");
+  });
+
+  it("read_room sends the room name/limit and formats the transcript", async () => {
+    const res = await callTool("read_room", { name: "SEO", limit: 5 });
+    const text = res.result.content[0].text;
+    expect(text).toContain("Room: SEO [id: room-1]");
+    expect(text).toContain("Members: Asker, Helper");
+    expect(text).toContain("Showing 2 of 2 messages");
+    expect(text).toContain("[11:20 UTC] Helper: hello room");
+    expect(text).toContain("[11:21 UTC] Deso: next step");
+    expect(lastRoomQuery).toContain("self=bot-asker");
+    expect(lastRoomQuery).toContain("name=SEO");
+    expect(lastRoomQuery).toContain("limit=5");
   });
 
   it("list_bots renders the roster and authenticates with the shared token", async () => {
@@ -189,11 +267,16 @@ describe("agents-proxy MCP surface", () => {
     expect(res.result.content[0].text).toContain("needs message");
   });
 
-  it("ask_bot forwards sender + depth and returns the reply", async () => {
-    askResponse = { botName: "Helper", text: "hi from helper" };
+  it("ask_bot forwards sender + depth and returns the reply with its channel reference", async () => {
+    askResponse = {
+      botName: "Helper",
+      text: "hi from helper",
+      channel: { id: "dm-1", name: "Asker ⇄ Helper" },
+    };
     const res = await callTool("ask_bot", { bot_id: "bot-helper", message: "ping" });
     expect(res.result.content[0].text).toContain("Helper replied:");
     expect(res.result.content[0].text).toContain("hi from helper");
+    expect(res.result.content[0].text).toContain('Exchange kept in room "Asker ⇄ Helper" [id: dm-1]');
     expect(lastAskBody).toMatchObject({
       fromBotId: "bot-asker",
       fromThreadId: "thread-asker-routine",

@@ -17,6 +17,9 @@
 //                     through the post_to_team MCP tool, then finish;
 //                     FAKE_ACP_TEAM_COUNT_FILE makes later turns echo the
 //                     prompt instead, for auto-wake assertions)
+//                   | room-reader (call list_rooms + read_room through the
+//                     agents MCP proxy and echo the room transcript;
+//                     FAKE_ACP_ROOM_NAME selects the room)
 //                   | echo-gated (reply by echoing the full prompt, and when
 //                     FAKE_ACP_GATE_FILE is set hold the turn open until that
 //                     file exists — a deterministic busy window for the
@@ -332,6 +335,22 @@ function handle(msg: any) {
             : { stopReason: "end_turn", _meta: { inputTokens: 10, outputTokens: 5 } },
         );
       };
+      if (mode === "room-reader" && agentsMcp) {
+        const roomName = process.env.FAKE_ACP_ROOM_NAME ?? "";
+        void driveMcp(agentsMcp, [
+          { name: "list_rooms", args: () => ({}) },
+          { name: "read_room", args: () => ({ name: roomName, limit: 20 }) },
+        ])
+          .then((reply) => {
+            out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: `room-read: ${reply}` } } } });
+            complete();
+          })
+          .catch((e) => {
+            out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: `room-read error: ${(e as Error).message}` } } } });
+            complete();
+          });
+        return;
+      }
       if (mode === "ask-peer" && agentsMcp) {
         // the comms e2e: reach a peer bot through the injected agents proxy
         // and reply with whatever it said (the peer's fake runs plain happy
