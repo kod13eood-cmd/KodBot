@@ -410,6 +410,33 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.74 (2026-12-21)
+
+- Desktop/harness 0.1.74; Android stays **0.1.32 / versionCode 33** (no native
+  changes).
+- **Forward a message to another bot:** hover a message on desktop, press the
+  forward arrow, pick a bot and add an optional note. The server resolves the
+  source message itself, stores attribution metadata, copies the clean text into
+  the target chat with a **Forwarded from @Name** header, switches to that chat,
+  and starts the target bot's turn or queues behind its current turn. A bot's
+  own message cannot be forwarded back to itself.
+- **Team collaboration:** new teams create a shared team room automatically;
+  bots post with `post_to_team` (mentions wake teammates) and `team_status`
+  reports the room. A teammate busy in another conversation waits up to 15
+  minutes instead of being skipped. `ask_bot` waits up to 90 seconds for a busy
+  peer, `delegate_bot` waits up to 15 minutes instead of cancelling, and peer
+  prompts state that the final reply is returned automatically.
+- Release assets built by workflow run 50783663695 (v0.1.74): Linux
+  AppImage/deb, Windows NSIS, Android 0.1.32 APK.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for all 26 bots to be idle and taking hot snapshot
+  `hot-20261221-124540` (known prune-glob exit 2 after writing the archive);
+  `/api/about` reports 0.1.74, with 26 bots idle and the new forward route live.
+  Gateway still returns HTTP 401 for unauthenticated viewer WebSocket upgrades
+  and 403 for disallowed hosts. The existing **Lode Runner** team (Plum and
+  Zuko) had its shared room created after deploy.
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.74>
+
 ### Release 0.1.73 (2026-12-20)
 
 - Desktop/harness 0.1.73; Android stays **0.1.32 / versionCode 33** (no natively
