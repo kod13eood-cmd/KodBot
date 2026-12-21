@@ -2,6 +2,13 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-21 — 0.1.74
+
+- **Forward a message to another bot:** hover a message and press the forward arrow, choose a bot, and optionally add a note. The server copies the original message into that bot's chat with attribution metadata, shows a **Forwarded from @Name** header, switches to the target chat, and starts its turn — or queues behind the current turn when the target is busy. Any bot or room message can be forwarded; a bot's own message cannot be forwarded back to itself.
+- **Shared team rooms:** creating a team now also creates its shared room automatically, and bots can post there with the new `post_to_team` tool; mentioning a teammate with `@Name` wakes that teammate in the room, while `team_status` reports the room. A teammate who is busy in another conversation waits for that turn to finish (up to 15 minutes) instead of being skipped.
+- **Reliable bot teamwork:** `ask_bot` waits up to 90 seconds for a busy peer before returning a busy note, and `delegate_bot` waits up to 15 minutes for a busy peer instead of cancelling the handoff. Prompted peer turns are told their final reply is returned automatically, so they answer directly instead of complaining that agents tools are missing.
+- Android stays at **0.1.32 (versionCode 33)** — no native changes; the team communication improvements apply through the harness.
+
 ## 2026-12-20 — 0.1.73
 
 - **Local VM viewer through the gateway:** the gateway now tunnels authenticated WebSocket upgrades for `/api/local-computer/viewer/...` to the user's harness over loopback, with the same Host/Origin checks and cookie/auth stripping as its HTTP proxy. This fixes the Linux desktop app opened against an organization gateway showing the VM preview but failing to connect to VNC. Anonymous, wrong-host/origin, and non-viewer upgrades are rejected.
