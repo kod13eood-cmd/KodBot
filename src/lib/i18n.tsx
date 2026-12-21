@@ -215,6 +215,21 @@ const BULGARIAN: Record<string, string> = {
 
   // Chat
   "Bot settings": "Настройки на бота",
+  "Forward to another bot": "Препрати на друг бот",
+  "Forward message": "Препрати съобщение",
+  "Choose a bot to forward this message to. It will see the original message and who wrote it.":
+    "Избери бот, на който да препратиш това съобщение. Той ще види оригиналното съобщение и кой го е написал.",
+  "Search bots…": "Търсене на ботове…",
+  "No bots match “{query}”": "Няма ботове за „{query}“",
+  "No other bots to forward to.": "Няма други ботове, на които да препратиш.",
+  "Add a note (optional)": "Добави бележка (по избор)",
+  "Tell the bot what you want it to do with this message…":
+    "Кажи на бота какво искаш да направи с това съобщение…",
+  "Forwarding…": "Препращане…",
+  "Forward": "Препрати",
+  "Forwarded from {name}": "Препратено от {name}",
+  "Note": "Бележка",
+  "Couldn't forward the message.": "Съобщението не можа да се препрати.",
   "Chief of Staff": "Главен координатор",
   "Stop this turn": "Спри този ход",
   "Bot's computer": "Компютърът на бота",

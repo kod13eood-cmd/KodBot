@@ -87,7 +87,7 @@ import { narrateTool, toUtterances } from "./tts/speech-text.ts";
 import { buildTurnContext, engineIsFresh } from "./turn-context.ts";
 import { channelSystem, changingSystem } from "./prompt-once.ts";
 import { toolTrace } from "./tool-trace.ts";
-import { roomContext, transcriptTurns } from "./conversation-context.ts";
+import { forwardContext, roomContext, transcriptTurns } from "./conversation-context.ts";
 import { replyContext, replyExcerpt } from "./reply.ts";
 import { TurnWatchdog, type WatchedTurn } from "./turn-watchdog.ts";
 import { APP_VERSION } from "./version.ts";
@@ -362,6 +362,51 @@ function connectedAppsIntegration(botId: string, threadId: string) {
     botId,
     threadId,
   });
+}
+
+/** How long ask_bot waits for a busy peer before returning the busy note.
+ * A short turn finishes inside this window; long work should use
+ * delegate_bot, which queues behind the busy peer instead of refusing. */
+const ASK_BOT_BUSY_WAIT_MS = Math.max(1_000, Number(process.env.OC_ASK_BOT_BUSY_WAIT_MS) || 90_000);
+
+function waitForBotIdle(botId: string, timeoutMs: number): Promise<"idle" | "gone" | "timeout"> {
+  const check = (): "idle" | "gone" | null => {
+    const bot = store.bot(botId);
+    if (!bot) return "gone";
+    return bot.busy ? null : "idle";
+  };
+  const immediate = check();
+  if (immediate) return Promise.resolve(immediate);
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let unsub = () => {};
+    const finish = (value: "idle" | "gone" | "timeout") => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      unsub();
+      resolve(value);
+    };
+    unsub = store.onChange((change) => {
+      if ((change.type === "bot" || change.type === "bot.deleted") && change.botId === botId) {
+        const state = check();
+        if (state) finish(state);
+      }
+    });
+    timer = setTimeout(() => finish(check() ?? "timeout"), timeoutMs);
+    timer.unref?.();
+  });
+}
+
+async function peerAvailable(targetBotId: string): Promise<"idle" | "busy" | "gone"> {
+  const bot = store.bot(targetBotId);
+  if (!bot) return "gone";
+  if (!bot.busy) return "idle";
+  const waited = await waitForBotIdle(targetBotId, ASK_BOT_BUSY_WAIT_MS);
+  if (waited === "gone") return "gone";
+  if (waited === "timeout") return "busy";
+  return store.bot(targetBotId)?.busy ? "busy" : "idle";
 }
 
 /** Run a turn on `targetBotId` and resolve with its assistant text — the
@@ -1859,6 +1904,10 @@ async function startTurn(
     /** The user is answering a specific earlier message; the quote travels
      * in front of this turn's text and on the stored user message. */
     replyTo?: MessageReply;
+    /** The user forwarded this message from another bot conversation; the
+     * stored user message carries the attribution and the driver gets the
+     * forwarding preamble in front of the text. */
+    forwarded?: Message["forwarded"];
     /** One automatic continuation. It does not reset the single-retry budget. */
     finishRetry?: boolean;
     /** A system-initiated continuation (e.g. collecting delegated replies):
@@ -1913,9 +1962,11 @@ async function startTurn(
           kind: "text",
           text,
           ...(opts?.replyTo ? { replyTo: opts.replyTo } : {}),
+          ...(opts?.forwarded ? { forwarded: opts.forwarded } : {}),
           ...(opts?.speaker ? { speaker: opts.speaker } : {}),
         });
   }
+  const forwarded = opts?.forwarded ?? userMessage.forwarded;
   store.setActivity(bot.id, "working");
   store.patchBot(bot.id, { unread: false });
   turnUsage.delete(threadId);
@@ -2039,7 +2090,8 @@ async function startTurn(
   // live conversations prefix the speaker so a single bot thread with many
   // members stays legible.
   const speakerText = opts?.speaker ? `${opts.speaker.name}: ${text}` : text;
-  const driverText = opts?.replyTo ? `${replyContext(opts.replyTo)}\n\n${speakerText}` : speakerText;
+  const bodyText = opts?.replyTo ? `${replyContext(opts.replyTo)}\n\n${speakerText}` : speakerText;
+  const driverText = forwarded ? `${forwardContext(forwarded)}\n\n${bodyText}` : bodyText;
 
   // transcript for API-backed drivers: settled text turns and page
   // announcements on the ACTIVE branch only — abandoned forks never reach the
@@ -2254,7 +2306,7 @@ async function startTurn(
       const coordinationPrompt = bot.chiefOfStaff
         ? chiefOfStaffSystemPrompt(bot.id, store.bots, Boolean(integrations.agents))
         : integrations.agents
-          ? "You can work with the user's other bots through the agents tools — list_bots shows who's available, ask_bot sends one of them a message and returns their reply. You can also inspect and manage your own team with team_status, create_team, add_team_member, remove_team_member, transfer_team_leadership, and leave_team; only a team leader may add, remove, or transfer."
+          ? "You can work with the user's other bots through the agents tools — list_bots shows who's available, ask_bot sends a message and waits for the reply (it briefly waits if the peer is finishing a turn), and delegate_bot queues longer work even if the peer is busy and delivers the reply afterwards. You can inspect and manage your own team with team_status, create_team, add_team_member, remove_team_member, transfer_team_leadership, and leave_team; post_to_team posts into your team's shared room where teammates can reply with @mentions. Only a team leader may add, remove, or transfer."
           : "";
 
       const connectedAppsPrompt = connectedAppsSystemPrompt({
@@ -2876,29 +2928,44 @@ async function runGroupMemberTurn(
   return true;
 }
 
-function startGroupTurn(groupId: string, text: string, replyTo?: MessageReply) {
+function startGroupTurn(
+  groupId: string,
+  text: string,
+  replyTo?: MessageReply,
+  fromBot?: Message["from"],
+): number {
   const group = store.group(groupId);
   if (!group) throw Object.assign(new Error("no such group"), { status: 404 });
-  store.appendMessage(group.threadId, {
-    role: "user",
-    kind: "text",
-    text,
-    ...(replyTo ? { replyTo } : {}),
-  });
+  if (fromBot) {
+    store.appendMessage(group.threadId, {
+      role: "bot",
+      kind: "text",
+      text,
+      from: fromBot,
+    });
+  } else {
+    store.appendMessage(group.threadId, {
+      role: "user",
+      kind: "text",
+      text,
+      ...(replyTo ? { replyTo } : {}),
+    });
+  }
 
-  const members = group.memberIds
+  const allMembers = group.memberIds
     .map((id) => store.bot(id))
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
+  const members = fromBot ? allMembers.filter((member) => member.id !== fromBot.botId) : allMembers;
   let responders = roomResponders(text, members, group.defaultResponder);
   // bot⇄bot channels: chipping in without a tag addresses the last speaker
-  if (!responders.length && group.dm) {
+  if (!responders.length && group.dm && !fromBot) {
     const lastSpeakerId = [...store.messagesFor(group.threadId)]
       .reverse()
       .find((msg) => msg.kind === "text" && msg.from)?.from?.botId;
     const last = members.find((b) => b.id === lastSpeakerId) ?? members[0];
     responders = last ? [last] : [];
   }
-  if (!responders.length) return;
+  if (!responders.length) return 0;
 
   const prev = groupQueues.get(groupId) ?? Promise.resolve();
   const next = prev.then(async () => {
@@ -2919,6 +2986,7 @@ function startGroupTurn(groupId: string, text: string, replyTo?: MessageReply) {
     }
   });
   groupQueues.set(groupId, next.catch(() => {}));
+  return responders.length;
 }
 
 const CONNECTOR_SLUG = /^[a-z0-9][a-z0-9_-]{0,80}$/;
@@ -3362,6 +3430,7 @@ const server = createServer(async (req, res) => {
       if (method === "GET" && path === "/api/internal/team") {
         const self = url.searchParams.get("self") ?? "";
         const team = store.teamForBot(self);
+        const room = team?.roomId ? store.group(team.roomId) : undefined;
         return json(res, 200, {
           team: team
             ? {
@@ -3371,6 +3440,7 @@ const server = createServer(async (req, res) => {
                   const bot = store.bot(id);
                   return bot ? [{ id: bot.id, name: bot.name, title: bot.title || undefined, leader: bot.id === team.leaderBotId }] : [];
                 }),
+                room: room ? { id: room.id, name: room.name, threadId: room.threadId } : null,
               }
             : null,
         });
@@ -3380,7 +3450,30 @@ const server = createServer(async (req, res) => {
         const botId = String(body.botId ?? "");
         const name = String(body.name ?? "");
         if (!store.bot(botId)) return json(res, 404, { error: "no such bot" });
-        return json(res, 201, { team: store.createTeam(name, botId) });
+        const created = store.createTeam(name, botId);
+        let room = store.group(created.roomId ?? "");
+        if (!room) room = store.createTeamRoom(created.id);
+        return json(res, 201, { team: store.team(created.id) ?? created, room });
+      }
+      if (method === "POST" && path === "/api/internal/team/message") {
+        const body = await readBody(req);
+        const from = store.bot(String(body.fromBotId ?? ""));
+        const message = String(body.message ?? "").trim();
+        if (!from) return json(res, 404, { error: "no such bot" });
+        if (!message) return json(res, 400, { error: "message required" });
+        const team = store.teamForBot(from.id);
+        if (!team) return json(res, 404, { error: "you are not in a team" });
+        const room = (team.roomId ? store.group(team.roomId) : undefined) ?? store.createTeamRoom(team.id);
+        const replies = startGroupTurn(room.id, message, undefined, {
+          botId: from.id,
+          name: from.name,
+          color: from.color,
+        });
+        return json(res, 200, {
+          room: { id: room.id, name: room.name },
+          repliesQueued: replies,
+          ...(replies === 0 ? { note: "No teammate was addressed — mention one with @Name if you need a reply." } : {}),
+        });
       }
       if (method === "POST" && path === "/api/internal/team/add") {
         const body = await readBody(req);
@@ -3429,9 +3522,8 @@ const server = createServer(async (req, res) => {
         if (!toBotId || !message) return json(res, 400, { error: "toBotId and message required" });
         if (toBotId === fromBotId) return json(res, 400, { error: "a bot cannot message itself" });
         if (depth >= MAX_COMMS_DEPTH) return json(res, 200, { error: "message chains are limited to one hop" });
-        const target = store.bot(toBotId);
+        let target = store.bot(toBotId);
         if (!target) return json(res, 404, { error: "no such bot" });
-        if (target.busy) return json(res, 200, { busy: true });
         // An unknown sender used to fall through: no mirroring AND no
         // approval, while still running the peer turn. That made an
         // unresolvable id the cheapest way past the gate, so it is now a
@@ -3441,6 +3533,12 @@ const server = createServer(async (req, res) => {
         const fromThreadId = String(body.fromThreadId ?? from.threadId);
         if (!store.taskByThread(from.id, fromThreadId)) {
           return json(res, 403, { error: "source thread does not belong to sender" });
+        }
+        if (target.busy) {
+          const availability = await peerAvailable(target.id);
+          if (availability === "gone") return json(res, 404, { error: "no such bot" });
+          if (availability === "busy") return json(res, 200, { busy: true });
+          target = store.bot(toBotId)!;
         }
         let currentFrom = from;
         let currentTarget = target;
@@ -3475,13 +3573,19 @@ const server = createServer(async (req, res) => {
           if (!store.taskByThread(freshFrom.id, fromThreadId)) {
             return json(res, 404, { error: "source task no longer exists" });
           }
-          if (freshTarget.busy) return json(res, 200, { busy: true });
+          if (freshTarget.busy) {
+            const availability = await peerAvailable(freshTarget.id);
+            if (availability === "gone") return json(res, 404, { error: "no such bot" });
+            if (availability === "busy") return json(res, 200, { busy: true });
+            currentTarget = store.bot(toBotId) ?? freshTarget;
+          } else {
+            currentTarget = freshTarget;
+          }
           currentFrom = freshFrom;
-          currentTarget = freshTarget;
         }
         const channel = getOrCreateChannel(store, currentFrom, currentTarget);
         mirrorExchange(commsBus, currentFrom, currentTarget, message, channel, fromThreadId);
-        const prefixed = `[Message from @${currentFrom.name}, another bot in this KodBot workspace. Reply to them.]\n\n${message}`;
+        const prefixed = `[Message from @${currentFrom.name}, another bot in this KodBot workspace. Your final reply in this turn is returned to @${currentFrom.name} automatically — do not call ask_bot just to reply.]\n\n${message}`;
         const reply = await askBotAndWait(toBotId, prefixed, depth, fromBotId);
         mirrorReply(commsBus, currentTarget, reply, channel);
         return json(res, 200, { botName: currentTarget.name, text: reply });
@@ -4093,8 +4197,10 @@ const server = createServer(async (req, res) => {
       const name = typeof body.name === "string" ? body.name : "";
       const creatorBotId = typeof body.creatorBotId === "string" ? body.creatorBotId : "";
       if (!creatorBotId) return json(res, 400, { error: "creatorBotId is required" });
-      const team = store.createTeam(name, creatorBotId);
-      return json(res, 201, { team });
+      const created = store.createTeam(name, creatorBotId);
+      let group = created.roomId ? store.group(created.roomId) : undefined;
+      if (!group) group = store.createTeamRoom(created.id);
+      return json(res, 201, { team: store.team(created.id) ?? created, group });
     }
     m = path.match(/^\/api\/teams\/([\w-]+)$/);
     if (m && method === "PATCH") {
@@ -4810,6 +4916,54 @@ const server = createServer(async (req, res) => {
       }
       const message = queueSteeredMessage(store, bot, text, replyTo);
       return json(res, 200, { mode: "queued", message });
+    }
+    // Forward one text message from any bot/room conversation to another bot
+    // as a user message. The server resolves the source itself (no client
+    // supplied text can spoof the attribution), stores it with `forwarded`
+    // metadata, and queues it if the target is already working.
+    m = path.match(/^\/api\/bots\/([\w-]+)\/forward$/);
+    if (m && method === "POST") {
+      const target = store.bot(m[1]);
+      if (!target) return json(res, 404, { error: "no such bot" });
+      const body = await readBody(req);
+      const sourceThreadId = String(body.threadId ?? "").trim();
+      const sourceMessageId = String(body.messageId ?? "").trim();
+      if (!sourceThreadId || !sourceMessageId) return json(res, 400, { error: "threadId and messageId required" });
+      if (!store.botByThread(sourceThreadId) && !store.groupByThread(sourceThreadId)) {
+        return json(res, 404, { error: "no such source conversation" });
+      }
+      const sourceMessage = store.messagesFor(sourceThreadId).find((msg) => msg.id === sourceMessageId);
+      if (!sourceMessage || sourceMessage.kind !== "text" || !sourceMessage.text?.trim()) {
+        return json(res, 404, { error: "no such text message to forward" });
+      }
+      const sourceBot = store.botByThread(sourceThreadId);
+      const sourceGroup = store.groupByThread(sourceThreadId);
+      const sourceFromBotId =
+        sourceMessage.from?.botId ?? (sourceMessage.role === "bot" ? sourceBot?.id : undefined);
+      if (sourceFromBotId && sourceFromBotId === target.id) {
+        return json(res, 400, { error: "choose another bot to forward to" });
+      }
+      const fromBot = sourceFromBotId ? store.bot(sourceFromBotId) : undefined;
+      const fromName =
+        sourceMessage.from?.name ??
+        fromBot?.name ??
+        (sourceMessage.role === "bot" ? sourceBot?.name ?? sourceGroup?.name ?? "Bot" : cfg.profile?.name?.trim() || "User");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 1_000) : "";
+      const forwarded = {
+        fromName,
+        ...(sourceFromBotId ? { fromBotId: sourceFromBotId } : {}),
+        fromThreadId: sourceThreadId,
+        messageId: sourceMessage.id,
+        ...(note ? { note } : {}),
+      };
+      const original = sourceMessage.text.trim();
+      const text = original.length > 20_000 ? `${original.slice(0, 19_999)}…` : original;
+      if (target.busy) {
+        const message = queueSteeredMessage(store, target, text, undefined, forwarded);
+        return json(res, 202, { ok: true, queued: true, messageId: message.id });
+      }
+      await startTurn(target.id, text, { forwarded });
+      return json(res, 202, { ok: true });
     }
     m = path.match(/^\/api\/bots\/([\w-]+)\/messages$/);
     if (m && method === "POST") {

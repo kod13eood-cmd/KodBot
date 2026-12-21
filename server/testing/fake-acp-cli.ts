@@ -13,6 +13,8 @@
 //                     peer, and reply with what the peer said — the comms e2e)
 //                   | delegate-peer (same as ask-peer but uses delegate_bot —
 //                     returns immediately, the peer runs after our turn)
+//                   | team-message-peer (post an @mention into the team room
+//                     through the post_to_team MCP tool, then finish)
 //                   | echo-gated (reply by echoing the full prompt, and when
 //                     FAKE_ACP_GATE_FILE is set hold the turn open until that
 //                     file exists — a deterministic busy window for the
@@ -368,6 +370,20 @@ function handle(msg: any) {
           return;
         }
         finish();
+        return;
+      }
+      if (mode === "team-message-peer" && agentsMcp) {
+        void driveMcp(agentsMcp, [
+          { name: "post_to_team", args: () => ({ message: "@Team Mate hello team room" }) },
+        ])
+          .then((reply) => {
+            out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: `team-post: ${reply}` } } } });
+            complete();
+          })
+          .catch((e) => {
+            out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: `team-post error: ${(e as Error).message}` } } } });
+            complete();
+          });
         return;
       }
       if ((mode === "delegate-peer" || mode === "delegate-then-echo") && agentsMcp) {

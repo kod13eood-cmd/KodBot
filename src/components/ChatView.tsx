@@ -12,6 +12,7 @@ import {
   Bug,
   Clock,
   Copy,
+  CornerUpRight,
   Crown,
   ExternalLink,
   FileCode2,
@@ -58,6 +59,7 @@ import { OptionCard } from "./OptionCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { ConnectorCard } from "./ConnectorCard";
+import { ForwardDialog } from "./ForwardDialog";
 import { ModelPicker } from "./ModelPicker";
 import { RenameTitle } from "./RenameTitle";
 import { TaskPicker } from "./TaskPicker";
@@ -311,6 +313,24 @@ function ReplyQuote({ reply, author }: { reply: NonNullable<Message["replyTo"]>;
   );
 }
 
+function ForwardedQuote({ forwarded }: { forwarded: NonNullable<Message["forwarded"]> }) {
+  const { t } = useI18n();
+  const name = forwarded.fromBotId ? `@${forwarded.fromName}` : forwarded.fromName;
+  return (
+    <div className="mb-2 rounded-lg border-l-2 border-accent/60 bg-black/15 px-2.5 py-1.5">
+      <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-accent">
+        <CornerUpRight size={11} className="shrink-0" />
+        <span>{t("Forwarded from {name}", { name })}</span>
+      </div>
+      {forwarded.note && (
+        <div className="mt-1 whitespace-pre-wrap text-[11.5px] leading-snug text-ink/80">
+          {t("Note")}: {forwarded.note}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Bubble({
   bot,
   message,
@@ -321,6 +341,7 @@ function Bubble({
   onSubmitEdit,
   onRegenerate,
   onReply,
+  onForward,
 }: {
   bot: Bot;
   message: Message;
@@ -331,6 +352,7 @@ function Bubble({
   onSubmitEdit: (text: string) => void;
   onRegenerate?: () => void;
   onReply: (message: Message) => void;
+  onForward: (message: Message) => void;
 }) {
   const { dispatch } = useStore();
   const { t } = useI18n();
@@ -342,6 +364,7 @@ function Bubble({
   const collapsible =
     user && !webhookView && !expanded && (visibleText.length > USER_COLLAPSE_CHARS || visibleText.split("\n").length > USER_COLLAPSE_LINES);
   const canReply = message.kind === "text" && Boolean(text.trim()) && !webhookView;
+  const canForward = message.kind === "text" && Boolean(text.trim()) && !webhookView;
 
   if (user && editing && !webhookView) {
     return (
@@ -383,6 +406,16 @@ function Bubble({
             <Reply size={14} />
           </button>
         )}
+        {canForward && (
+          <button
+            onClick={() => onForward(message)}
+            aria-label={t("Forward to another bot")}
+            title={t("Forward to another bot")}
+            className="rounded-md p-1.5 text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            <CornerUpRight size={14} />
+          </button>
+        )}
         {user && message.kind === "text" && <ReactionBar threadId={bot.threadId} message={message} />}
         {user && <CopyButton text={visibleText} />}
         {!user && message.kind === "text" && Boolean(text.trim()) && (
@@ -415,6 +448,7 @@ function Bubble({
             </div>
           ) : user ? (
             <>
+              {message.forwarded && <ForwardedQuote forwarded={message.forwarded} />}
               {message.replyTo && <ReplyQuote reply={message.replyTo} author={message.replyTo.fromName ?? bot.name} />}
               <div
                 className={cn(collapsible && "max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}
@@ -467,6 +501,16 @@ function Bubble({
                 className="rounded-md p-1.5 text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 <Reply size={14} />
+              </button>
+            )}
+            {canForward && (
+              <button
+                onClick={() => onForward(message)}
+                aria-label={t("Forward to another bot")}
+                title={t("Forward to another bot")}
+                className="rounded-md p-1.5 text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+              >
+                <CornerUpRight size={14} />
               </button>
             )}
             <CopyButton text={text} />
@@ -888,6 +932,7 @@ const MessagesList = memo(function MessagesList({
   onSubmitEdit,
   onRegenerate,
   onReply,
+  onForward,
 }: {
   bot: Bot;
   messages: Message[];
@@ -904,6 +949,7 @@ const MessagesList = memo(function MessagesList({
   onSubmitEdit: (id: string, text: string) => void;
   onRegenerate: () => void;
   onReply: (message: Message) => void;
+  onForward: (message: Message) => void;
 }) {
   const { dispatch } = useStore();
   const { t } = useI18n();
@@ -993,6 +1039,7 @@ const MessagesList = memo(function MessagesList({
                     onSubmitEdit={(text) => onSubmitEdit(m.id, text)}
                     onRegenerate={onRegenerate}
                     onReply={onReply}
+                    onForward={onForward}
                   />
                   {/* an automation report can carry the page it wrote; the
                       card belongs under the summary, not in a separate task */}
@@ -1068,6 +1115,8 @@ export function ChatView({ bot }: { bot: Bot }) {
   // The message the next send answers. A task switch starts a new context.
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   useEffect(() => setReplyTo(null), [bot.id, bot.threadId]);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  useEffect(() => setForwarding(null), [bot.id, bot.threadId]);
   // stable handler identities — MessagesList is memo'd on them
   const startEdit = useCallback((id: string) => setEditingId(id), []);
   const cancelEdit = useCallback(() => setEditingId(null), []);
@@ -1377,6 +1426,7 @@ export function ChatView({ bot }: { bot: Bot }) {
             onSubmitEdit={submitEdit}
             onRegenerate={regenerate}
             onReply={setReplyTo}
+            onForward={setForwarding}
           />
           {laterCount > 0 && (
             <div className="flex justify-center">
@@ -1447,6 +1497,14 @@ export function ChatView({ bot }: { bot: Bot }) {
         onClearReply={() => setReplyTo(null)}
         onEditLast={lastUserMessage && !bot.busy ? () => setEditingId(lastUserMessage.id) : undefined}
       />
+      {forwarding && (
+        <ForwardDialog
+          sourceThreadId={bot.threadId}
+          excludeBotId={bot.id}
+          message={forwarding}
+          onClose={() => setForwarding(null)}
+        />
+      )}
 
     </main>
   );

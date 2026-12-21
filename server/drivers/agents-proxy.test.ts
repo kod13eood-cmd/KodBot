@@ -20,6 +20,8 @@ let lastAskBody: any = null;
 let askResponse: unknown = { botName: "Helper", text: "hi from helper" };
 let lastDelegateBody: any = null;
 let delegateResponse: unknown = { queued: true, message: "Delegation queued." };
+let lastTeamMessageBody: any = null;
+let teamMessageResponse: unknown = { room: { id: "room-1", name: "SEO" }, repliesQueued: 1 };
 
 let child: ChildProcess;
 const pending = new Map<number, (msg: any) => void>();
@@ -51,6 +53,7 @@ beforeAll(async () => {
           id: "team-1",
           name: "SEO",
           leader: "Asker",
+          room: { id: "room-1", name: "SEO", threadId: "room-thread-1" },
           members: [
             { id: "bot-asker", name: "Asker", leader: true },
             { id: "bot-helper", name: "Helper", leader: false },
@@ -83,6 +86,16 @@ beforeAll(async () => {
         lastDelegateBody = JSON.parse(data);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(delegateResponse));
+      });
+      return;
+    }
+    if (req.method === "POST" && req.url === "/api/internal/team/message") {
+      let data = "";
+      req.on("data", (c) => (data += c));
+      req.on("end", () => {
+        lastTeamMessageBody = JSON.parse(data);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(teamMessageResponse));
       });
       return;
     }
@@ -131,6 +144,7 @@ describe("agents-proxy MCP surface", () => {
     expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual([
       "list_bots",
       "ask_bot",
+      "post_to_team",
       "team_status",
       "create_team",
       "add_team_member",
@@ -149,11 +163,26 @@ describe("agents-proxy MCP surface", () => {
     expect(lastAuth).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("team_status renders the leader and members", async () => {
+  it("team_status renders the leader, members and shared room", async () => {
     const res = await callTool("team_status", {});
     expect(res.result.content[0].text).toContain("Team: SEO");
     expect(res.result.content[0].text).toContain("Asker (leader)");
+    expect(res.result.content[0].text).toContain("Room: SEO [id: room-1]");
     expect(res.result.content[0].text).toContain("bot-helper");
+  });
+
+  it("post_to_team posts the message to the internal team room endpoint", async () => {
+    const res = await callTool("post_to_team", { message: "@Helper please review" });
+    expect(res.result.content[0].text).toContain('Posted to team room "SEO"');
+    expect(res.result.content[0].text).toContain("Teammates were notified");
+    expect(lastTeamMessageBody).toEqual({ fromBotId: "bot-asker", message: "@Helper please review" });
+    expect(res.result.isError).toBeFalsy();
+  });
+
+  it("post_to_team requires a message", async () => {
+    const res = await callTool("post_to_team", { message: "  " });
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toContain("needs message");
   });
 
   it("ask_bot forwards sender + depth and returns the reply", async () => {

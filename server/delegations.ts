@@ -19,7 +19,47 @@ import { getOrCreateChannel, mirrorExchange, type CommsBus } from "./comms-visib
 import { DATA_DIR } from "./config.ts";
 import { newId } from "./contracts.ts";
 import { requestPeerApproval, type ApprovalBus } from "./peer-approval.ts";
-import type { BotRecord, GroupRecord } from "./store.ts";
+import type { BotRecord, GroupRecord, Store } from "./store.ts";
+
+/** How long a delegated task waits for a busy peer before cancelling.
+ * Delegation is the async path for long-running teammates; refusing on the
+ * first busy snapshot made ordinary teamwork fail whenever the peer happened
+ * to be mid-turn. */
+const DELEGATION_BUSY_WAIT_MS = Math.max(1_000, Number(process.env.OC_DELEGATION_WAIT_MS) || 15 * 60_000);
+
+function waitForBotIdle(
+  store: Store,
+  botId: string,
+  timeoutMs: number,
+): Promise<"idle" | "gone" | "timeout"> {
+  const check = (): "idle" | "gone" | null => {
+    const bot = store.bot(botId);
+    if (!bot) return "gone";
+    return bot.busy ? null : "idle";
+  };
+  const immediate = check();
+  if (immediate) return Promise.resolve(immediate);
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let unsub = () => {};
+    const finish = (value: "idle" | "gone" | "timeout") => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      unsub();
+      resolve(value);
+    };
+    unsub = store.onChange((change) => {
+      if ((change.type === "bot" || change.type === "bot.deleted") && change.botId === botId) {
+        const state = check();
+        if (state) finish(state);
+      }
+    });
+    timer = setTimeout(() => finish(check() ?? "timeout"), timeoutMs);
+    timer.unref?.();
+  });
+}
 
 export interface DelegationItem {
   toBotId: string;
@@ -165,6 +205,7 @@ export function drainDelegations(
     jobId?: string,
   ) => void | Promise<void>,
   observer?: DelegationObserver,
+  options: { busyWaitMs?: number } = {},
 ): void {
   if (drainingThreads.has(threadId)) return;
   const list = pendingDelegations.get(threadId);
@@ -181,7 +222,7 @@ export function drainDelegations(
   void (async () => {
     for (const item of snapshot) {
       try {
-        await processOne(bus, approvalBus, from, threadId, item, runTarget, observer);
+        await processOne(bus, approvalBus, from, threadId, item, runTarget, observer, options.busyWaitMs);
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error);
         try {
@@ -203,7 +244,7 @@ export function drainDelegations(
     // waiting for approval. Its items were not in our snapshot, so start a
     // fresh drain instead of leaving them parked until another restart.
     if (pendingDelegations.get(threadId)?.length) {
-      drainDelegations(bus, approvalBus, threadId, runTarget, observer);
+      drainDelegations(bus, approvalBus, threadId, runTarget, observer, options);
     }
   });
 }
@@ -252,6 +293,7 @@ async function processOne(
     jobId?: string,
   ) => void | Promise<void>,
   observer?: DelegationObserver,
+  busyWaitMs = DELEGATION_BUSY_WAIT_MS,
 ): Promise<void> {
   let sender = from;
   let target = bus.store.bot(item.toBotId);
@@ -261,15 +303,6 @@ async function processOne(
       role: "bot",
       kind: "activity",
       tool: { name: `error: delegation to ${item.toBotId} failed — no such bot`, ok: false },
-    });
-    return;
-  }
-  if (target.busy) {
-    observer?.finished(item.id, "cancelled", undefined, `@${target.name} was busy`);
-    bus.store.appendMessage(sourceThreadId, {
-      role: "bot",
-      kind: "activity",
-      tool: { name: `Delegation to @${target.name} canceled — @${target.name} is busy`, ok: false },
     });
     return;
   }
@@ -293,30 +326,63 @@ async function processOne(
     }
     // The approval could have been sitting for a long time. Everything
     // checked above is a stale snapshot now: re-read both bots and re-check
-    // busy, or an allow can start a second turn on a bot that is mid-turn —
-    // and mirror a "Messaged @X" chip for an exchange that never happens.
+    // existence before proceeding (busy is handled by the wait below).
     const current = bus.store.bot(item.toBotId);
     const currentSender = bus.store.bot(from.id);
     if (!current || !currentSender || !bus.store.taskByThread(currentSender.id, sourceThreadId)) {
       observer?.finished(item.id, "cancelled", undefined, "the source task was removed");
       return;
     }
-    if (current.busy) {
-      observer?.finished(item.id, "cancelled", undefined, `@${current.name} was busy`);
+    sender = currentSender;
+    target = current;
+  }
+  if (target.busy) {
+    bus.store.appendMessage(sourceThreadId, {
+      role: "bot",
+      kind: "activity",
+      tool: { name: `Waiting for @${target.name} to finish before running the delegated work` },
+    });
+    const availability = await waitForBotIdle(bus.store, target.id, busyWaitMs);
+    if (availability === "gone") {
+      observer?.finished(item.id, "failed", undefined, "no such bot");
       bus.store.appendMessage(sourceThreadId, {
         role: "bot",
         kind: "activity",
-        tool: { name: `Delegation to @${current.name} canceled — @${current.name} is busy`, ok: false },
+        tool: { name: `error: delegation to @${target.name} failed — no such bot`, ok: false },
       });
       return;
     }
-    sender = currentSender;
-    target = current;
+    if (availability !== "idle") {
+      observer?.finished(item.id, "cancelled", undefined, `@${target.name} is still busy`);
+      bus.store.appendMessage(sourceThreadId, {
+        role: "bot",
+        kind: "activity",
+        tool: { name: `Delegation to @${target.name} canceled — @${target.name} is still busy`, ok: false },
+      });
+      return;
+    }
+    const refreshedTarget = bus.store.bot(target.id);
+    const refreshedSender = bus.store.bot(sender.id);
+    if (!refreshedTarget || !refreshedSender || !bus.store.taskByThread(refreshedSender.id, sourceThreadId)) {
+      observer?.finished(item.id, "cancelled", undefined, "the source task was removed");
+      return;
+    }
+    if (refreshedTarget.busy) {
+      observer?.finished(item.id, "cancelled", undefined, `@${refreshedTarget.name} is still busy`);
+      bus.store.appendMessage(sourceThreadId, {
+        role: "bot",
+        kind: "activity",
+        tool: { name: `Delegation to @${refreshedTarget.name} canceled — @${refreshedTarget.name} is still busy`, ok: false },
+      });
+      return;
+    }
+    sender = refreshedSender;
+    target = refreshedTarget;
   }
   const channel = getOrCreateChannel(bus.store, sender, target);
   mirrorExchange(bus, sender, target, item.message, channel, sourceThreadId);
   const reasonLine = item.reason ? `\n\n[Reason: ${item.reason}]` : "";
-  const prefixed = `[Delegated by @${sender.name}, another bot in this KodBot workspace. Do the work and reply directly.]\n\n${item.message}${reasonLine}`;
+  const prefixed = `[Delegated by @${sender.name}, another bot in this KodBot workspace. Do the work and reply directly; your final reply is delivered to @${sender.name} and the shared channel automatically — do not call ask_bot to reply.]\n\n${item.message}${reasonLine}`;
   try {
     await runTarget(item.toBotId, prefixed, item.depth + 1, sourceThreadId, channel, item.id);
   } catch (error) {

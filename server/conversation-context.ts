@@ -17,13 +17,25 @@ function replays(m: Message): m is Message & { text: string } {
   return (m.kind === "text" || m.kind === "page") && Boolean(m.text);
 }
 
+/** Attribution for a human-forwarded message. Shared by live turn dispatch
+ * and transcript replay so resumed sessions keep the same context. */
+export function forwardContext(forwarded: NonNullable<Message["forwarded"]>): string {
+  const source = forwarded.fromBotId
+    ? `@${forwarded.fromName}, another bot in this KodBot workspace`
+    : forwarded.fromName;
+  const note = forwarded.note?.trim();
+  return `[Forwarded message from ${source}. The user passed it along for your attention${note ? `. User note: ${note}` : ""}.]`;
+}
+
 /** A user reply carries the quote in front of its own words, for every
  * driver — transcript replay and the live turn alike. */
 function replayText(m: Message & { text: string }): string {
   const speaker = m.role === "user" && m.speaker ? `${m.speaker.name}: ` : "";
-  return m.role === "user" && m.replyTo
-    ? `${speaker}${replyContext(m.replyTo)}\n\n${m.text}`
-    : `${speaker}${m.text}`;
+  const forwarded = m.role === "user" && m.forwarded ? `${forwardContext(m.forwarded)}\n\n` : "";
+  const body = m.role === "user" && m.replyTo
+    ? `${replyContext(m.replyTo)}\n\n${m.text}`
+    : m.text;
+  return `${speaker}${forwarded}${body}`;
 }
 
 /** The transcript for an API-backed driver: settled turns on the active

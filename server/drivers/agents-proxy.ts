@@ -6,10 +6,12 @@
 //
 //   list_bots()                          → the other bots in this workspace + their status
 //   ask_bot(bot_id, msg)                 → send msg to that bot, wait, return its reply
+//   post_to_team(msg)                    → post into the team's shared room (mentions trigger teammates)
+//   team_status / create_team / ...      → manage the bot's team
 //   delegate_bot(bot_id, msg, reason?)   → hand the task to a peer ASYNC: returns
 //                                          immediately, the peer runs after your
-//                                          current turn finishes, the user sees
-//                                          the peer's reply as its own turn
+//                                          current turn finishes (waiting for a
+//                                          busy peer), the user sees the reply
 //
 // Speaks raw JSON-RPC 2.0 over stdio (no MCP SDK — house style, matches
 // computer-proxy / permission-proxy). All state comes from env, injected by
@@ -36,7 +38,7 @@ const TOOLS = [
   {
     name: "ask_bot",
     description:
-      "Send a message to another bot in this workspace and wait for its reply. Use it to delegate a subtask to a specialist bot or ask a peer a question. The other bot runs a full turn under its own model and permissions; the reply is returned to you as text. Returns promptly with a note if that bot is busy.",
+      "Send a message to another bot in this workspace and wait for its reply. Use it for a quick question or a short subtask; the target's final answer is returned to you as text. It briefly waits if the target is busy, then returns a busy note — for longer work use delegate_bot, which queues behind a busy peer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -47,9 +49,21 @@ const TOOLS = [
     },
   },
   {
+    name: "post_to_team",
+    description:
+      "Post a message into your team's shared room (creating the room if needed). Mention teammates with @Name to ask them to respond; the room keeps the shared history visible to the whole team and the user. Use ask_bot or delegate_bot for direct work requests.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message: { type: "string", description: "Message to post in the team room. @Name mentions ask teammates to reply." },
+      },
+      required: ["message"],
+    },
+  },
+  {
     name: "team_status",
     description:
-      "Show the team you belong to, its leader, and its members. Use this before adding, removing, transferring leadership, or leaving.",
+      "Show the team you belong to, its leader, shared room, and members. Use this before posting to the team room, adding/removing members, transferring leadership, or leaving.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -101,7 +115,7 @@ const TOOLS = [
   {
     name: "delegate_bot",
     description:
-      "Hand a task to another bot ASYNCHRONOUSLY: returns immediately and the peer runs after your current turn finishes. Use this when you want to keep working or hand off a long-running subtask without waiting. The user sees the peer's reply as its own turn; you do NOT receive the reply inline.",
+      "Hand a task to another bot ASYNCHRONOUSLY: returns immediately and the peer runs after your current turn finishes (or after the peer's current turn finishes if it is busy). Use this for long-running work without waiting. The user sees the peer's reply as its own turn and the team leader collects replies; you do NOT receive the reply inline.",
     inputSchema: {
       type: "object",
       properties: {
@@ -151,17 +165,34 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
       method: "POST",
       body: JSON.stringify({ fromBotId: BOT_ID, fromThreadId: THREAD_ID, toBotId, message, depth: DEPTH }),
     });
-    if (r.busy) return { text: `That bot is busy right now — try again after it finishes.` };
+    if (r.busy) return { text: `That bot is still busy after waiting — try again soon, or use delegate_bot to queue the work for later.` };
     if (r.error) return { text: `Couldn't reach that bot: ${r.error}`, isError: true };
     return { text: `${r.botName ?? "Bot"} replied:\n${r.text ?? "(no reply)"}` };
+  }
+  if (name === "post_to_team") {
+    const message = String(args.message ?? "").trim();
+    if (!message) return { text: "post_to_team needs message.", isError: true };
+    const r = await api("/api/internal/team/message", {
+      method: "POST",
+      body: JSON.stringify({ fromBotId: BOT_ID, message }),
+    });
+    const room = r.room as Json | undefined;
+    const replies = Number(r.repliesQueued ?? 0);
+    const note = typeof r.note === "string" && r.note ? ` ${r.note}` : "";
+    return {
+      text: `Posted to team room "${String(room?.name ?? "team")}".${replies ? " Teammates were notified in the room." : ""}${note}`,
+    };
   }
   if (name === "team_status") {
     const r = await api(`/api/internal/team?self=${encodeURIComponent(BOT_ID)}`);
     const team = r.team as Json | null;
-    if (!team) return { text: "You are not in a team." };
+    if (!team) return { text: "You are not in a team. Create or join one before using post_to_team." };
     const members = (team.members as Array<Json>) ?? [];
+    const room = team.room as Json | null | undefined;
     return {
-      text: `Team: ${team.name}\nLeader: ${team.leader ?? "unknown"}\nMembers:\n${members
+      text: `Team: ${team.name}\nLeader: ${team.leader ?? "unknown"}\nRoom: ${
+        room ? `${String(room.name)} [id: ${String(room.id)}]` : "none yet — post_to_team creates it"
+      }\nMembers:\n${members
         .map((member) => `- ${member.name}${member.leader ? " (leader)" : ""} [id: ${member.id}]`)
         .join("\n")}`,
     };
@@ -173,7 +204,10 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
       method: "POST",
       body: JSON.stringify({ botId: BOT_ID, name: teamName }),
     });
-    return { text: `Created team "${(r.team as Json).name}" — you are its leader.` };
+    const room = r.room as Json | undefined;
+    return {
+      text: `Created team "${String((r.team as Json).name)}" with shared room "${String(room?.name ?? (r.team as Json).name)}" — you are its leader. Use post_to_team to post there.`,
+    };
   }
   if (name === "add_team_member") {
     const target = String(args.bot_id ?? "").trim();

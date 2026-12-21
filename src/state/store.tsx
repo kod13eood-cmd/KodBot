@@ -84,6 +84,14 @@ export interface Message {
   /** A user message can point at the message it answers. `text` is a
    * server-bounded excerpt, not a copy of the whole message. */
   replyTo?: { id: string; role: "bot" | "user"; text: string; fromName?: string };
+  /** The human forwarded this user message from another bot conversation. */
+  forwarded?: {
+    fromName: string;
+    fromBotId?: string;
+    fromThreadId?: string;
+    messageId?: string;
+    note?: string;
+  };
   /** A compact automation report can open the worker run that produced it. */
   link?: MessageLink;
   card?: OptionCardData;

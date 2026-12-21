@@ -104,6 +104,16 @@ export interface Message {
   text?: string;
   /** A user message can point at the message it answers. */
   replyTo?: MessageReply;
+  /** The human forwarded this user message from another bot conversation.
+   * `text` stays the original message; providers get the attribution through
+   * the transcript/turn context, and the UI renders the forwarded header. */
+  forwarded?: {
+    fromName: string;
+    fromBotId?: string;
+    fromThreadId?: string;
+    messageId?: string;
+    note?: string;
+  };
   /** A compact report can open the worker task that produced it. */
   link?: MessageLink;
   card?: OptionCardData;

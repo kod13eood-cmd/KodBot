@@ -34,7 +34,7 @@ interface QueueEntry {
    * happen on a DIFFERENT thread (a room turn) — drain matches on "this
    * queue's bot is idle now", which needs the bot, not the settling thread. */
   botId: string;
-  items: Array<{ messageId: string; text: string; replyTo?: MessageReply }>;
+  items: Array<{ messageId: string; text: string; replyTo?: MessageReply; forwarded?: Message["forwarded"] }>;
 }
 
 const queues = new Map<string, QueueEntry>(); // threadId → waiting sends
@@ -47,6 +47,7 @@ export function queueSteeredMessage(
   bot: BotRecord,
   text: string,
   replyTo?: MessageReply,
+  forwarded?: Message["forwarded"],
 ): Message {
   const threadId = bot.threadId;
   const message = store.appendMessage(threadId, {
@@ -55,9 +56,15 @@ export function queueSteeredMessage(
     text,
     queued: true,
     ...(replyTo ? { replyTo } : {}),
+    ...(forwarded ? { forwarded } : {}),
   });
   const entry = queues.get(threadId) ?? { botId: bot.id, items: [] };
-  entry.items.push({ messageId: message.id, text, ...(replyTo ? { replyTo } : {}) });
+  entry.items.push({
+    messageId: message.id,
+    text,
+    ...(replyTo ? { replyTo } : {}),
+    ...(forwarded ? { forwarded } : {}),
+  });
   queues.set(threadId, entry);
   return message;
 }

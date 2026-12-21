@@ -10,7 +10,7 @@
 // turned it into `node <script>` on Windows too, so the e2e half now runs
 // everywhere alongside the mention-resolution units.
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,6 +83,7 @@ describe("comms e2e (fake ACP fleet)", () => {
   let child: ChildProcess;
   let home: string;
   let stderr = "";
+  let gateFile: string;
 
   const api = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const res = await fetch(`${BASE}${path}`, {
@@ -97,6 +98,7 @@ describe("comms e2e (fake ACP fleet)", () => {
     chmodSync(FAKE_CLI, 0o755);
     home = mkdtempSync(join(tmpdir(), "omb-comms-test-"));
     mkdirSync(join(home, ".kodbot"), { recursive: true });
+    gateFile = join(home, "echo.gate");
     writeFileSync(
       join(home, ".kodbot", "config.json"),
       JSON.stringify({
@@ -145,6 +147,19 @@ describe("comms e2e (fake ACP fleet)", () => {
           helperHang: {
             driver: "grokAgent",
             environment: { FAKE_ACP_MODE: "hang" },
+            config: { cli: FAKE_CLI, fullAuto: true },
+          },
+          // holds a turn open until the gate file exists; lets ask_bot prove
+          // it waits for a busy peer instead of immediately returning busy.
+          gated: {
+            driver: "grokAgent",
+            environment: { FAKE_ACP_MODE: "echo-gated", FAKE_ACP_GATE_FILE: gateFile },
+            config: { cli: FAKE_CLI, fullAuto: true },
+          },
+          // posts into the team room through post_to_team during its turn.
+          teamMessage: {
+            driver: "grokAgent",
+            environment: { FAKE_ACP_MODE: "team-message-peer" },
             config: { cli: FAKE_CLI, fullAuto: true },
           },
         },
@@ -851,6 +866,109 @@ describe("comms e2e (fake ACP fleet)", () => {
       ),
     ).toBe(false);
   }, 50_000);
+
+  it(
+    "ask_bot waits for a busy peer to finish instead of failing immediately",
+    async () => {
+      const helper = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${helper.id}`, {
+        name: "Busy Helper",
+        modelSelection: { instanceId: "gated", model: "fake-model" },
+      });
+      const asker = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${asker.id}`, {
+        name: "Waiting Asker",
+        modelSelection: { instanceId: "grok", model: "fake-model" },
+      });
+
+      rmSync(gateFile, { force: true });
+      expect((await api("POST", `/api/bots/${helper.id}/messages`, { text: "busy work" })).status).toBe(202);
+      const busyDeadline = Date.now() + 10_000;
+      while (!(await api("GET", "/api/bots")).body.bots.find((b: any) => b.id === helper.id)?.busy) {
+        if (Date.now() > busyDeadline) throw new Error("helper never became busy");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+
+      // Asker's fake CLI calls ask_bot immediately; the target is busy, so
+      // the harness has to wait rather than return the old instant busy note.
+      expect((await api("POST", `/api/bots/${asker.id}/messages`, { text: "hey @Busy Helper ping" })).status).toBe(202);
+      const askerStarted = Date.now() + 10_000;
+      while (!(await api("GET", "/api/bots")).body.bots.find((b: any) => b.id === asker.id)?.busy) {
+        if (Date.now() > askerStarted) throw new Error("asker never started");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      writeFileSync(gateFile, "open");
+
+      const deadline = Date.now() + 30_000;
+      let askerBot: any;
+      for (;;) {
+        const state = (await api("GET", "/api/bots")).body;
+        askerBot = state.bots.find((b: any) => b.id === asker.id);
+        const helperBot = state.bots.find((b: any) => b.id === helper.id);
+        const reply = askerBot.messages.findLast((m: any) => m.role === "bot" && m.kind === "text");
+        if (!askerBot.busy && !helperBot.busy && reply?.text?.includes("Helper replied:")) break;
+        if (Date.now() > deadline) {
+          throw new Error(
+            `ask_bot never waited and completed. asker tail: ${JSON.stringify(askerBot.messages.slice(-6))}\n` +
+              `helper tail: ${JSON.stringify(helperBot?.messages.slice(-6))}\nstderr: ${stderr.slice(-2000)}`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      const reply = askerBot.messages.findLast((m: any) => m.role === "bot" && m.kind === "text");
+      expect(reply.text).toContain("Busy Helper replied:");
+      expect(reply.text).toContain("echo:");
+    },
+    45_000,
+  );
+
+  it(
+    "posts to the shared team room through post_to_team and wakes mentioned teammates",
+    async () => {
+      const leader = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${leader.id}`, {
+        name: "Room Leader",
+        modelSelection: { instanceId: "teamMessage", model: "fake-model" },
+      });
+      const member = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${member.id}`, {
+        name: "Team Mate",
+        modelSelection: { instanceId: "grok", model: "fake-model" },
+      });
+      const team = await api("POST", "/api/teams", { name: "Room Team", creatorBotId: leader.id });
+      expect(team.status).toBe(201);
+      expect(team.body.group?.id).toBeTruthy();
+      await api("POST", `/api/teams/${team.body.team.id}/members`, { botId: member.id });
+
+      expect((await api("POST", `/api/bots/${leader.id}/messages`, { text: "post to the team room" })).status).toBe(202);
+      const deadline = Date.now() + 30_000;
+      let room: any;
+      for (;;) {
+        const state = (await api("GET", "/api/bots")).body;
+        room = state.groups.find((g: any) => g.id === team.body.group.id);
+        const posted = room?.messages.some(
+          (m: any) => m.from?.botId === leader.id && m.text === "@Team Mate hello team room",
+        );
+        const replied = room?.messages.some(
+          (m: any) => m.from?.botId === member.id && m.text?.includes("hello from fake acp"),
+        );
+        const leaderBot = state.bots.find((b: any) => b.id === leader.id);
+        const memberBot = state.bots.find((b: any) => b.id === member.id);
+        if (posted && replied && !leaderBot?.busy && !memberBot?.busy) break;
+        if (Date.now() > deadline) {
+          throw new Error(
+            `team room never exchanged messages. room: ${JSON.stringify(room?.messages.slice(-6))}\n` +
+              `leader tail: ${JSON.stringify(leaderBot?.messages.slice(-6))}\nstderr: ${stderr.slice(-2000)}`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      expect(room.messages.some((m: any) => m.from?.botId === leader.id && m.text === "@Team Mate hello team room")).toBe(true);
+      expect(room.messages.some((m: any) => m.from?.botId === member.id && m.text?.includes("hello from fake acp"))).toBe(true);
+    },
+    45_000,
+  );
 
   // ── depth guard regression ───────────────────────────────────────────
   // A bot invoked via ask_bot or delegate_bot runs at depth=1, which equals

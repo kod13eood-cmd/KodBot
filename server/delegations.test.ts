@@ -329,23 +329,38 @@ describe("drainDelegations", () => {
     expect(runTargetCalls).toEqual([]);
   });
 
-  it("skips runTarget and emits a 'is busy' chip when the target is currently busy", async () => {
+  it("waits for a busy target and then runs the delegation", async () => {
     store.patchBot(target.id, { busy: true });
     queueDelegation(commsBus, from, { toBotId: target.id, message: "do this", depth: 0 }, 1);
-    drainDelegations(commsBus, approvalBus, from.threadId, (toBotId, message, commsDepth) => {
-      runTargetCalls.push({ toBotId, message, commsDepth });
-    });
-    const chip = await waitFor(() =>
+    drainDelegations(
+      commsBus,
+      approvalBus,
+      from.threadId,
+      (toBotId, message, commsDepth) => {
+        runTargetCalls.push({ toBotId, message, commsDepth });
+      },
+      undefined,
+      { busyWaitMs: 2_000 },
+    );
+    const waiting = await waitFor(() =>
       store
         .messagesFor(from.threadId)
-        .find((m) => m.kind === "activity" && (m.tool?.name ?? "").includes("is busy")),
+        .find((m) => m.kind === "activity" && (m.tool?.name ?? "").includes("Waiting for @Helper")),
     );
-    expect(chip.tool?.name).toBe("Delegation to @Helper canceled — @Helper is busy");
-    expect(chip.tool?.ok).toBe(false);
+    expect(waiting.tool?.name).toBe("Waiting for @Helper to finish before running the delegated work");
     expect(runTargetCalls).toEqual([]);
+
+    store.patchBot(target.id, { busy: false });
+    await waitFor(() => runTargetCalls.length === 1);
+    expect(runTargetCalls[0]!.toBotId).toBe(target.id);
+    expect(
+      store
+        .messagesFor(from.threadId)
+        .some((m) => m.kind === "activity" && (m.tool?.name ?? "").includes("canceled — @Helper is busy")),
+    ).toBe(false);
   });
 
-  it("reports queued and cancelled handoffs to an Activity observer", async () => {
+  it("reports queued and cancelled handoffs to an Activity observer when the busy wait expires", async () => {
     const events: string[] = [];
     const observer: DelegationObserver = {
       queued: (item, source, destination) => {
@@ -364,10 +379,15 @@ describe("drainDelegations", () => {
       from.threadId,
       observer,
     );
-    drainDelegations(commsBus, approvalBus, from.threadId, () => {}, observer);
+    drainDelegations(commsBus, approvalBus, from.threadId, () => {}, observer, { busyWaitMs: 40 });
     await waitFor(() => events.some((event) => event.startsWith("finished:")));
     expect(events[0]).toMatch(/^queued:/);
-    expect(events[1]).toMatch(/^finished:.*:cancelled:.*busy/);
+    expect(events[1]).toMatch(/^finished:.*:cancelled:.*still busy/);
+    expect(
+      store
+        .messagesFor(from.threadId)
+        .some((m) => m.kind === "activity" && m.tool?.name === "Delegation to @Helper canceled — @Helper is still busy"),
+    ).toBe(true);
   });
 
   it("asks for approval when approvePeerComms is on, then runs only on allow", async () => {
