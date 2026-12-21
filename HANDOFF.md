@@ -410,6 +410,34 @@ once; after that, releases update in place.
   0.1.28 APK.
 - Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.62>
 
+### Release 0.1.75 (2026-12-21)
+
+- Desktop/harness 0.1.75; Android stays **0.1.32 / versionCode 33** (no native
+  changes).
+- **Team-room turns get the full budget:** the hard-coded 5-minute room turn
+  kill (which cut Zuko's multi-minute test suite mid-run in the live Lode Runner
+  room) is replaced by the shared 30-minute active-work ceiling (20-minute
+  silence watchdog), configurable via `OC_ROOM_TURN_TIMEOUT_MS`.
+- **Team-room replies wake the sender:** a `post_to_team` mention that gets a
+  reply now wakes the posting bot in its own chat with the reply (or failure),
+  a room-linked activity chip and agents tools, so it can continue instead of
+  waiting. Automatic handoffs are capped at 12 consecutive rounds until a human
+  message resets the chain.
+- **`ask_bot` waits for real work:** the ceiling is raised from 4 to 20 minutes
+  (`OC_ASK_BOT_TIMEOUT_MS`), a timeout returns a "still working" note rather
+  than a fake reply, and the agents MCP proxy uses `node:http` without Node
+  fetch's 5-minute headers timeout. Room messages wait for an interrupted
+  turn's ownership grace instead of being dropped as "not dispatched".
+- Release assets built by workflow run 50796480465 (v0.1.75): Linux
+  AppImage/deb, Windows NSIS, Android 0.1.32 APK.
+- Live UI, harness, companion and gateway deployed to `/opt/kodbot` after
+  waiting for all 26 bots to be idle and taking hot snapshot
+  `hot-20261221-140041` (known prune-glob exit 2 after writing the archive);
+  `/api/about` reports 0.1.75, 26 bots idle, 19 rooms and 10 teams, and the
+  **Lode Runner** room is attached
+  (`4b180154-2c06-4534-b67f-8b5114c207cb`).
+- Release: <https://github.com/kod13eood-cmd/kodbot-releases/releases/tag/v0.1.75>
+
 ### Release 0.1.74 (2026-12-21)
 
 - Desktop/harness 0.1.74; Android stays **0.1.32 / versionCode 33** (no native
