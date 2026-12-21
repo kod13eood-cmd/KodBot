@@ -2,6 +2,13 @@
 
 Dated, user-facing changes. Newest first.
 
+## 2026-12-21 — 0.1.76
+
+- **Bots can read room history:** new `list_rooms` and `read_room` agent tools (backed by internal room endpoints) list every room and `A ⇄ B` channel a bot belongs to and read recent messages from any of them, including the team room by default. Bots no longer have to say they can't see the group chat or ask the user to paste messages.
+- **`ask_bot` replies are durable:** each answer is now also stored in the asking bot's transcript (marked as peer text with the channel id), so an interrupted or watchdog-stopped turn no longer loses what the peer answered; the tool output includes the channel reference for `read_room`.
+- **Room messages wake every member:** when a room gets a new message or a teammate finishes a room turn, every non-speaking bot member is woken in its own chat with a durable room update, a chip linking to the room and its agents tools, alongside the sender's reply handoff. Automatic wakes stay capped at 12 rounds and reset on a human message.
+- Android stays at **0.1.32 (versionCode 33)** — no native changes; the collaboration fixes apply through the harness.
+
 ## 2026-12-21 — 0.1.75
 
 - **Long team-room turns no longer die at 5 minutes:** a room turn now shares the normal 30-minute active-work ceiling (with the 20-minute silence watchdog), so a teammate running a multi-minute test suite or headless browser job finishes instead of being interrupted mid-run.
