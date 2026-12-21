@@ -20,6 +20,8 @@
 //   OC_BOT_ID       the calling bot's id (excluded from list_bots; sender)
 //   OC_COMMS_TOKEN  shared secret for the localhost-only internal endpoints
 //   OC_TURN_DEPTH   this turn's comms depth (the harness refuses recursion)
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import readline from "node:readline";
 
 const HARNESS = process.env.OC_HARNESS_URL ?? "http://127.0.0.1:8799";
@@ -38,7 +40,7 @@ const TOOLS = [
   {
     name: "ask_bot",
     description:
-      "Send a message to another bot in this workspace and wait for its reply. Use it for a quick question or a short subtask; the target's final answer is returned to you as text. It briefly waits if the target is busy, then returns a busy note — for longer work use delegate_bot, which queues behind a busy peer.",
+      "Send a message to another bot in this workspace and wait for its reply. Use it for a question or subtask; the target's final answer is returned to you as text. It waits while the target is busy and allows several minutes for real work to finish. For fire-and-forget handoffs use delegate_bot, or post_to_team for work visible in the shared team room.",
     inputSchema: {
       type: "object",
       properties: {
@@ -51,7 +53,7 @@ const TOOLS = [
   {
     name: "post_to_team",
     description:
-      "Post a message into your team's shared room (creating the room if needed). Mention teammates with @Name to ask them to respond; the room keeps the shared history visible to the whole team and the user. Use ask_bot or delegate_bot for direct work requests.",
+      "Post a message into your team's shared room (creating the room if needed). Mention teammates with @Name to have them work and reply. The call returns once posted; their replies are delivered back to you automatically as a new turn in this chat, so keep the task moving instead of stopping or asking the user to relay messages. Use ask_bot or delegate_bot for direct one-to-one work.",
     inputSchema: {
       type: "object",
       properties: {
@@ -135,14 +137,55 @@ const rpcErr = (id: unknown, code: number, message: string) => send({ jsonrpc: "
 const textResult = (id: unknown, text: string, isError = false) =>
   ok(id, { content: [{ type: "text", text }], isError });
 
-async function api(path: string, init?: RequestInit): Promise<Json> {
-  const res = await fetch(HARNESS + path, {
-    ...init,
-    headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, ...init?.headers },
+// Long peer turns and team-room replies can wait many minutes. Node's fetch
+// (undici) imposes a 5-minute headers timeout, so the localhost control
+// calls use plain node:http with no client-side timeout instead.
+function api(
+  path: string,
+  init?: { method?: string; body?: string; headers?: Record<string, string> },
+): Promise<Json> {
+  const url = new URL(HARNESS + path);
+  const body = init?.body;
+  const headers: Record<string, string | number> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${TOKEN}`,
+    ...(init?.headers ?? {}),
+  };
+  if (body !== undefined) headers["content-length"] = Buffer.byteLength(body);
+  return new Promise((resolve, reject) => {
+    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || undefined,
+        path: url.pathname + url.search,
+        method: init?.method ?? "GET",
+        headers,
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          let parsed: Json = {};
+          try {
+            parsed = JSON.parse(data || "{}") as Json;
+          } catch {
+            /* keep empty body */
+          }
+          if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(String(parsed.error ?? `HTTP ${res.statusCode}`)));
+            return;
+          }
+          resolve(parsed);
+        });
+      },
+    );
+    request.setTimeout(0);
+    request.on("error", reject);
+    if (body !== undefined) request.write(body);
+    request.end();
   });
-  const body = (await res.json().catch(() => ({}))) as Json;
-  if (!res.ok) throw new Error(String(body.error ?? `HTTP ${res.status}`));
-  return body;
 }
 
 async function callTool(name: string, args: Json): Promise<{ text: string; isError?: boolean }> {
@@ -166,6 +209,14 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
       body: JSON.stringify({ fromBotId: BOT_ID, fromThreadId: THREAD_ID, toBotId, message, depth: DEPTH }),
     });
     if (r.busy) return { text: `That bot is still busy after waiting — try again soon, or use delegate_bot to queue the work for later.` };
+    if (r.timedOut) {
+      return {
+        text: String(
+          r.text ??
+            `That bot is still working and has not replied yet — its reply will appear in the shared channel; use delegate_bot or post_to_team for long work.`,
+        ),
+      };
+    }
     if (r.error) return { text: `Couldn't reach that bot: ${r.error}`, isError: true };
     return { text: `${r.botName ?? "Bot"} replied:\n${r.text ?? "(no reply)"}` };
   }
@@ -174,13 +225,14 @@ async function callTool(name: string, args: Json): Promise<{ text: string; isErr
     if (!message) return { text: "post_to_team needs message.", isError: true };
     const r = await api("/api/internal/team/message", {
       method: "POST",
-      body: JSON.stringify({ fromBotId: BOT_ID, message }),
+      body: JSON.stringify({ fromBotId: BOT_ID, fromThreadId: THREAD_ID, message }),
     });
     const room = r.room as Json | undefined;
     const replies = Number(r.repliesQueued ?? 0);
     const note = typeof r.note === "string" && r.note ? ` ${r.note}` : "";
+    const fallback = replies ? " Teammates were notified in the room." : "";
     return {
-      text: `Posted to team room "${String(room?.name ?? "team")}".${replies ? " Teammates were notified in the room." : ""}${note}`,
+      text: `Posted to team room "${String(room?.name ?? "team")}".${note || fallback}`,
     };
   }
   if (name === "team_status") {

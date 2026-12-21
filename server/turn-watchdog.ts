@@ -1,15 +1,15 @@
 // Watchdog for dispatched turns.
 //
-// ask_bot has a 4-minute ceiling and room turns a 5-minute one, but the
-// main 1:1 path had none: a wedged CLI (hung network call, dead MCP child,
-// a provider that stops streaming without exiting) left its bot busy
-// forever — composer locked, screen poller running — until an interrupt or
-// an app restart. This watchdog watches ACTIVITY: a turn whose thread has
-// emitted nothing at all for `stallMs` is wedged. A turn may legitimately
-// run long while events keep flowing, so an optional `maxTurnMs` adds a
-// hard ceiling on active time: continuous tool loops emit events forever
-// and would otherwise never be stopped. Turns parked on a human approval
-// are exempt from both clocks — waiting on a person is not a stall.
+// A wedged CLI (hung network call, dead MCP child, a provider that stops
+// streaming without exiting) would otherwise leave its bot busy forever —
+// composer locked, screen poller running — until an interrupt or an app
+// restart. This watchdog watches ACTIVITY: a turn whose thread has emitted
+// nothing at all for `stallMs` is wedged. A turn may legitimately run long
+// while events keep flowing (headless browser runs, test suites), so an
+// optional `maxTurnMs` adds a hard ceiling on active time: continuous tool
+// loops emit events forever and would otherwise never be stopped. Turns
+// parked on a human approval are exempt from both clocks — waiting on a
+// person is not a stall.
 export interface WatchedTurn {
   threadId: string;
   botId: string;

@@ -13,8 +13,10 @@
 //                     peer, and reply with what the peer said — the comms e2e)
 //                   | delegate-peer (same as ask-peer but uses delegate_bot —
 //                     returns immediately, the peer runs after our turn)
-//                   | team-message-peer (post an @mention into the team room
-//                     through the post_to_team MCP tool, then finish)
+//   | team-message-peer (post an @mention into the team room
+//                     through the post_to_team MCP tool, then finish;
+//                     FAKE_ACP_TEAM_COUNT_FILE makes later turns echo the
+//                     prompt instead, for auto-wake assertions)
 //                   | echo-gated (reply by echoing the full prompt, and when
 //                     FAKE_ACP_GATE_FILE is set hold the turn open until that
 //                     file exists — a deterministic busy window for the
@@ -373,6 +375,21 @@ function handle(msg: any) {
         return;
       }
       if (mode === "team-message-peer" && agentsMcp) {
+        // FAKE_ACP_TEAM_COUNT_FILE lets the e2e assert the automatic wake
+        // turn without posting again: turn 1 posts, later turns echo the
+        // prompt (including the injected teammate reply) and finish.
+        const counterFile = process.env.FAKE_ACP_TEAM_COUNT_FILE;
+        let turn = 1;
+        if (counterFile) {
+          turn = existsSync(counterFile) ? Number(readFileSync(counterFile, "utf8")) + 1 : 1;
+          writeFileSync(counterFile, String(turn));
+        }
+        if (turn > 1) {
+          const promptText = String(msg.params?.prompt?.[0]?.text ?? "");
+          out({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: `team-wake: ${promptText}` } } } });
+          complete();
+          return;
+        }
         void driveMcp(agentsMcp, [
           { name: "post_to_team", args: () => ({ message: "@Team Mate hello team room" }) },
         ])

@@ -171,11 +171,15 @@ describe("agents-proxy MCP surface", () => {
     expect(res.result.content[0].text).toContain("bot-helper");
   });
 
-  it("post_to_team posts the message to the internal team room endpoint", async () => {
+  it("post_to_team posts the message to the internal team room endpoint with the source thread", async () => {
     const res = await callTool("post_to_team", { message: "@Helper please review" });
     expect(res.result.content[0].text).toContain('Posted to team room "SEO"');
     expect(res.result.content[0].text).toContain("Teammates were notified");
-    expect(lastTeamMessageBody).toEqual({ fromBotId: "bot-asker", message: "@Helper please review" });
+    expect(lastTeamMessageBody).toEqual({
+      fromBotId: "bot-asker",
+      fromThreadId: "thread-asker-routine",
+      message: "@Helper please review",
+    });
     expect(res.result.isError).toBeFalsy();
   });
 
@@ -203,6 +207,18 @@ describe("agents-proxy MCP surface", () => {
     askResponse = { busy: true };
     const res = await callTool("ask_bot", { bot_id: "bot-helper", message: "ping" });
     expect(res.result.content[0].text).toContain("busy");
+    expect(res.result.isError).toBeFalsy();
+  });
+
+  it("reports a timed-out ask as still working instead of a fake reply", async () => {
+    askResponse = {
+      botName: "Helper",
+      timedOut: true,
+      text: '@Helper is still working after 20 minutes. Their reply will appear in the "Asker ⇄ Helper" channel.',
+    };
+    const res = await callTool("ask_bot", { bot_id: "bot-helper", message: "ping" });
+    expect(res.result.content[0].text).toContain("still working");
+    expect(res.result.content[0].text).not.toContain("Helper replied:");
     expect(res.result.isError).toBeFalsy();
   });
 

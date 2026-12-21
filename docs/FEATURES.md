@@ -439,20 +439,25 @@ there too.
 A new team gets a shared **team room** automatically: the leader and members
 are in the room, the team creator can post there, and mentioning a teammate
 with `@Name` wakes that teammate in the room. Bots use `post_to_team` to post
-into the team room and `team_status` to see its room. A mentioned teammate who
-is busy in another conversation waits for that turn to finish (up to 15
-minutes) instead of being silently skipped.
+into the team room and `team_status` to see its room. When a bot posts through
+`post_to_team`, the teammate's reply wakes the sender back in its own chat with
+the reply text (and any failure), so the bot continues the work without the
+user relaying messages; automatic handoffs pause after 12 consecutive rounds
+until a human message resets the chain. A mentioned teammate who is busy in
+another conversation waits for that turn to finish (up to 15 minutes) instead
+of being silently skipped. Room turns have the same 30-minute active-work
+ceiling as ordinary turns — a long test suite is not cut off at 5 minutes.
 
 A team leader that fans work out with `delegate_bot` collects the replies in one
 follow-up turn after the last teammate finishes. The follow-up carries the
 replies into the leader's context and is not allowed to delegate again, so a
 team cannot accidentally recurse. The individual exchanges remain in their
 `A ⇄ B` channels, and the Activity view keeps each handoff's result. `ask_bot`
-waits up to 90 seconds for a busy peer before returning a busy note, and
-`delegate_bot` waits up to 15 minutes for a busy peer instead of cancelling the
-handoff. Prompted peer turns are told that their final reply is returned
-automatically, so they answer directly instead of trying to call a missing
-agents tool.
+waits up to 90 seconds for a busy peer and up to 20 minutes for the reply
+before returning a still-working note, and `delegate_bot` waits up to 15
+minutes for a busy peer instead of cancelling the handoff. Prompted peer turns
+are told that their final reply is returned automatically, so they answer
+directly instead of trying to call a missing agents tool.
 
 ### KodBot Solo and KodBot Business — Live
 

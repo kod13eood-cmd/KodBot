@@ -84,6 +84,7 @@ describe("comms e2e (fake ACP fleet)", () => {
   let home: string;
   let stderr = "";
   let gateFile: string;
+  let teamCountFile: string;
 
   const api = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const res = await fetch(`${BASE}${path}`, {
@@ -99,6 +100,7 @@ describe("comms e2e (fake ACP fleet)", () => {
     home = mkdtempSync(join(tmpdir(), "omb-comms-test-"));
     mkdirSync(join(home, ".kodbot"), { recursive: true });
     gateFile = join(home, "echo.gate");
+    teamCountFile = join(home, "team-count");
     writeFileSync(
       join(home, ".kodbot", "config.json"),
       JSON.stringify({
@@ -159,7 +161,7 @@ describe("comms e2e (fake ACP fleet)", () => {
           // posts into the team room through post_to_team during its turn.
           teamMessage: {
             driver: "grokAgent",
-            environment: { FAKE_ACP_MODE: "team-message-peer" },
+            environment: { FAKE_ACP_MODE: "team-message-peer", FAKE_ACP_TEAM_COUNT_FILE: teamCountFile },
             config: { cli: FAKE_CLI, fullAuto: true },
           },
         },
@@ -170,6 +172,10 @@ describe("comms e2e (fake ACP fleet)", () => {
       HOME: home,
       USERPROFILE: home,
       OC_PORT: String(PORT),
+      // Keep the room-turn kill fast in e2e so the regression test does not
+      // sit through the production 30-minute ceiling; every other room turn
+      // in this file finishes well inside this window.
+      OC_ROOM_TURN_TIMEOUT_MS: "4000",
     };
     if (process.env.PATH) env.PATH = process.env.PATH;
     // Without SystemRoot, winsock fails to initialize in the child.
@@ -940,6 +946,7 @@ describe("comms e2e (fake ACP fleet)", () => {
       expect(team.status).toBe(201);
       expect(team.body.group?.id).toBeTruthy();
       await api("POST", `/api/teams/${team.body.team.id}/members`, { botId: member.id });
+      rmSync(teamCountFile, { force: true });
 
       // Hold a direct turn on the member open so the team-room mention must
       // wait for the busy teammate instead of being silently skipped.
@@ -974,11 +981,14 @@ describe("comms e2e (fake ACP fleet)", () => {
         );
         const leaderBot = state.bots.find((b: any) => b.id === leader.id);
         const memberBot = state.bots.find((b: any) => b.id === member.id);
-        if (posted && replied && !leaderBot?.busy && !memberBot?.busy) break;
+        const woken = leaderBot?.messages.some(
+          (m: any) => m.role === "bot" && m.kind === "text" && m.text?.startsWith("team-wake:"),
+        );
+        if (posted && replied && waiting && woken && !leaderBot?.busy && !memberBot?.busy) break;
         if (Date.now() > deadline) {
           throw new Error(
             `team room never exchanged messages. room: ${JSON.stringify(room?.messages.slice(-6))}\n` +
-              `leader tail: ${JSON.stringify(leaderBot?.messages.slice(-6))}\nstderr: ${stderr.slice(-2000)}`,
+              `leader tail: ${JSON.stringify(leaderBot?.messages.slice(-8))}\nstderr: ${stderr.slice(-2000)}`,
           );
         }
         await new Promise((r) => setTimeout(r, 200));
@@ -986,6 +996,18 @@ describe("comms e2e (fake ACP fleet)", () => {
       expect(waiting).toBe(true);
       expect(room.messages.some((m: any) => m.from?.botId === leader.id && m.text === "@Team Mate hello team room")).toBe(true);
       expect(room.messages.some((m: any) => m.from?.botId === member.id && m.text?.includes("@Team Mate hello team room"))).toBe(true);
+      const finalState = (await api("GET", "/api/bots")).body;
+      const leaderFinal = finalState.bots.find((b: any) => b.id === leader.id);
+      const wake = leaderFinal.messages.find(
+        (m: any) => m.role === "bot" && m.kind === "text" && m.text?.startsWith("team-wake:"),
+      );
+      expect(wake.text).toContain('Your teammate replied in the team room "Room Team"');
+      expect(wake.text).toContain("@Team Mate:");
+      expect(
+        leaderFinal.messages.some(
+          (m: any) => m.kind === "activity" && m.tool?.name === 'Team room "Room Team" — @Team Mate replied',
+        ),
+      ).toBe(true);
     },
     45_000,
   );
@@ -1046,4 +1068,49 @@ describe("comms e2e (fake ACP fleet)", () => {
     expect(reply.text).not.toContain("one hop");
     expect(reply.text).not.toContain("peer error");
   }, 45_000);
+
+  it(
+    "stops a room turn at the configured room ceiling instead of a fixed 5 minutes",
+    async () => {
+      const leader = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${leader.id}`, {
+        name: "Timeout Leader",
+        modelSelection: { instanceId: "grok", model: "fake-model" },
+      });
+      const hanger = (await api("POST", "/api/bots")).body.bot;
+      await api("PATCH", `/api/bots/${hanger.id}`, {
+        name: "Room Hanger",
+        modelSelection: { instanceId: "helperHang", model: "fake-model" },
+      });
+      const team = await api("POST", "/api/teams", { name: "Timeout Room", creatorBotId: leader.id });
+      expect(team.status).toBe(201);
+      await api("POST", `/api/teams/${team.body.team.id}/members`, { botId: hanger.id });
+
+      expect(
+        (await api("POST", `/api/groups/${team.body.group.id}/messages`, { text: "@Room Hanger hang" })).status,
+      ).toBe(202);
+      const deadline = Date.now() + 12_000;
+      for (;;) {
+        const state = (await api("GET", "/api/bots")).body;
+        const room = state.groups.find((g: any) => g.id === team.body.group.id);
+        const timedOut = room?.messages.find(
+          (m: any) =>
+            m.kind === "activity" &&
+            m.tool?.ok === false &&
+            m.tool?.name?.includes("Room Hanger's room turn exceeded"),
+        );
+        if (timedOut) {
+          expect(timedOut.tool.name).toContain("4-second limit");
+          return;
+        }
+        if (Date.now() > deadline) {
+          throw new Error(
+            `room turn was not stopped by the configured ceiling. room: ${JSON.stringify(room?.messages.slice(-6))}\nstderr: ${stderr.slice(-2000)}`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    },
+    20_000,
+  );
 });
